@@ -932,8 +932,7 @@ void FinalizeTouchFrame( TouchFrame& frame ) noexcept {
 			.nativeRescueHandlerWasInvoked = frame.handlerObserved,
 			.nativeRescueHandlerObservationCertain = frame.handlerObservationCertain,
 		};
-		bool enabledNow{};
-		if ( !ReadBoolConVar( g_enabledConVarHandle, enabledNow ) || !enabledNow ) {
+		if ( !g_enabledConVarHandle || !s2sdk::GetConVarBool( g_enabledConVarHandle ) ) {
 			return;
 		}
 		const auto action = g_attempts.Finalize( frame.key, facts );

@@ -87,17 +87,12 @@ bool g_statusCommandRegistered = false;
 bool g_lifecycleActive = false;
 std::string g_cvarMap;
 
-bool IsTrueValue( std::string_view value ) noexcept {
-	return value == "1" || value == "true" || value == "TRUE" || value == "yes" || value == "on";
-}
-
 bool ReadEnabled( std::uint64_t handle, bool fallback ) noexcept {
-	if ( handle == 0 || __s2sdk_GetConVarValue == nullptr ) {
+	if ( handle == 0 ) {
 		return fallback;
 	}
 	try {
-		const auto value = s2sdk::GetConVarValue( handle );
-		return IsTrueValue( std::string_view( value.data(), value.size() ) );
+		return s2sdk::GetConVarBool( handle );
 	} catch ( ... ) {
 		return fallback;
 	}
@@ -371,7 +366,7 @@ public:
 	plg::PluginResult OnPluginStart() override {
 		g_lifecycleActive = false;
 		try {
-			if ( __s2sdk_CreateConVarBool == nullptr || __s2sdk_GetConVarValue == nullptr ||
+			if ( __s2sdk_CreateConVarBool == nullptr || __s2sdk_GetConVarBool == nullptr ||
 				__s2sdk_AddCommandListener == nullptr || __s2sdk_RemoveCommandListener == nullptr ||
 				__s2sdk_AddConsoleCommand == nullptr || __s2sdk_RemoveCommand == nullptr ||
 				__s2sdk_IsClientInGame == nullptr ) {

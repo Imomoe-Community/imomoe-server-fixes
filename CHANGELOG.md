@@ -5,6 +5,22 @@ All notable changes to this project are documented in this file.
 
 ---
 
+## [0.2.1] - 2026-12-01
+
+### 简体中文
+
+- 从源码配对构建时，ZIP 可以输出到 SDK 工作区以外；SDK 中间产物仍留在 SDK 自己的工作区。
+- 本地和发版流程使用同一个打包器，从实际 SDK 检出目录收集许可证，保留其相对路径。
+- 运行时直接读取布尔 ConVar 判断功能是否开启，不再在回调里解析字符串。
+
+### English
+
+- Paired source builds can write the ZIP outside the SDK workspace while keeping SDK intermediates inside it.
+- Local and release builds use the same packager. Third-party licenses are collected from the actual SDK checkout and keep their relative paths.
+- Feature switches now read boolean ConVars directly instead of parsing strings in callbacks.
+
+---
+
 ## [0.2.0] - 2026-11-27
 
 ### 简体中文

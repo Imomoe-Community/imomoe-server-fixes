@@ -1,9 +1,11 @@
 import importlib.util
+import json
 import os
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 import zipfile
 
 SCRIPT = Path(__file__).resolve().parents[1] / "build_paired.py"
@@ -20,18 +22,6 @@ class PairedBuildSourceTests(unittest.TestCase):
     def test_generated_include_contains_checked_in_sdk_header(self):
         header = MODULE.GENERATED_INCLUDE / "s2sdk/s2sdk.hpp"
         self.assertTrue(header.is_file(), f"Missing checked-in S2SDK header: {header}")
-
-    def test_source_matches_resume_checkout_used_by_sdk_builder(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            sdk_work = root / "new-sdk-work"
-            resumed = root / "pinned-source"
-            resumed.mkdir()
-            self.assertEqual(MODULE.choose_sdk_source(sdk_work, resumed), resumed.resolve())
-
-    def test_new_clone_source_is_under_sdk_work_directory(self):
-        sdk_work = Path("/tmp/sdk-run")
-        self.assertEqual(MODULE.choose_sdk_source(sdk_work, None), sdk_work / "source")
 
     def test_windows_packaging_uses_supplied_sdk_and_explicit_output_directory(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -85,7 +75,11 @@ class PairedBuildSourceTests(unittest.TestCase):
             ("shared", ("repo", "main"), "repo"),
             ("shared", ("main",), "main"),
             ("explicit", ("shared", "explicit"), "explicit"),
-            ("work-dir", ("shared",), "shared"),
+            ("external", ("shared",), "shared"),
+            ("standalone-external", ("repo",), "repo"),
+            ("local-sdk", ("main",), "main"),
+            ("shared-session", ("shared",), "shared"),
+            ("shared-cache", ("shared",), "shared"),
         )
         for layout, available, selected in cases:
             with self.subTest(layout=layout, available=available), tempfile.TemporaryDirectory() as temp:
@@ -105,7 +99,7 @@ class PairedBuildSourceTests(unittest.TestCase):
                 work, sdk_work = repo / ".work", main / ".work"
                 if layout == "blank":
                     env["IMOMOE_WORK_ROOT"] = " \t "
-                elif layout != "unset":
+                elif layout not in ("unset", "standalone-external", "local-sdk"):
                     env["IMOMOE_WORK_ROOT"] = f"  {shared / '..' / shared.name}  "
                     work = sdk_work = shared / "sessions"
                 work /= "serverfixes-test"
@@ -115,17 +109,21 @@ class PairedBuildSourceTests(unittest.TestCase):
                         "--work-name", "test"]
                 if layout == "explicit":
                     argv += ["--generator", str(generators["explicit"])]
-                if layout == "work-dir":
-                    work = root / "custom-output"
-                    sdk_work = work / "sdk"
+                if layout in ("external", "standalone-external", "local-sdk", "shared-session", "shared-cache"):
+                    work = {"local-sdk": main / ".work", "shared-session": shared / "sessions",
+                            "shared-cache": shared / "cache"}.get(layout, root) / "custom-output"
                     argv[-2:] = ["--work-dir", str(work)]
-                sdk = Mock()
-                sdk.host_name.return_value = "windows-x64"
-                sdk.windows_cmake_generator.return_value = "Visual Studio 18 2026"
+                    sdk_work = work / "sdk"
+                sdk = SimpleNamespace(host_name=lambda: "windows-x64")
                 calls = []
 
                 def run(command):
                     calls.append(command)
+                    if command[1] == main / "scripts/build-sdk.py":
+                        output = command[command.index("--work-dir") + 1] / "output"
+                        output.mkdir(parents=True)
+                        (output / "sdk-build.json").write_text(
+                            json.dumps({"cmake_generator": "Visual Studio 17 2022"}), encoding="utf-8")
                     if command[0] == "cmake":
                         raise ReachedConfigure
 
@@ -140,11 +138,18 @@ class PairedBuildSourceTests(unittest.TestCase):
                     MODULE.main()
 
                 self.assertTrue((work / "logs").is_dir())
+                if layout in ("external", "standalone-external"):
+                    sdk_work = calls[-2][calls[-2].index("--work-dir") + 1]
+                    sdk_parent = shared / "sessions" if layout == "external" else main / ".work"
+                    self.assertEqual(sdk_work.parent, sdk_parent)
                 self.assertEqual(calls[-2], [MODULE.sys.executable, main / "scripts/build-sdk.py",
                                              "--generator", generators[selected], "--work-dir", sdk_work])
                 self.assertEqual(calls[-1][3:5], ["-B", work / "policy"])
+                self.assertEqual(calls[-1][5:9], ["-G", "Visual Studio 17 2022", "-A", "x64"])
                 self.assertIn(f"-DSERVER_FIXES_SOURCE_SDK_BUILD_DIR={sdk_work / 'build'}", calls[-1])
-                if layout in ("shared", "explicit", "work-dir"):
+                self.assertIn(f"-DSERVER_FIXES_SOURCE_SDK_PUBLIC_INCLUDE_DIR={sdk_work / 'source/external/sourcesdk/public'}",
+                              calls[-1])
+                if layout in ("shared", "explicit", "external", "shared-session", "shared-cache"):
                     self.assertFalse((repo / ".work/serverfixes-test").exists())
                     self.assertFalse((main / ".work/serverfixes-sdk-test").exists())
 
@@ -165,13 +170,18 @@ class PairedBuildSourceTests(unittest.TestCase):
             generator.touch()
             argv = [str(SCRIPT), "--funrounds-source", str(main), "--cs2-bin", str(game_bin),
                     "--work-name", "test", "--resume-source", str(source)]
-            sdk = Mock(STEAMRT_BASE_IMAGE="steamrt-base", STEAMRT_BUILD_IMAGE="steamrt-build")
-            sdk.host_name.return_value = "linux-x64"
+            sdk = SimpleNamespace(host_name=lambda: "linux-x64", STEAMRT_BASE_IMAGE="steamrt-base")
+            image_id = "sha256:" + "a" * 64
             calls = []
             generated_include = "generated-s2sdk/external/plugify/include"
 
             def run(command):
                 calls.append(command)
+                if command[1] == main / "scripts/build-sdk.py":
+                    output = command[command.index("--work-dir") + 1] / "output"
+                    output.mkdir(parents=True)
+                    (output / "sdk-build.json").write_text(
+                        json.dumps({"build_environment": {"image_id": image_id}}), encoding="utf-8")
                 if command[0] == "docker":
                     raise ReachedConfigure
 
@@ -200,6 +210,7 @@ class PairedBuildSourceTests(unittest.TestCase):
             self.assertIn(f"-DSERVER_FIXES_SOURCE_SDK_PUBLIC_INCLUDE_DIR={source / 'external/sourcesdk/public'}", docker)
             self.assertIn(f"-DSERVER_FIXES_SOURCE_SDK_BUILD_DIR={sdk_work / 'build'}", docker)
             cmake = docker.index("cmake")
+            self.assertEqual(docker[cmake - 1], image_id)
             self.assertEqual(docker[cmake + 1:cmake + 5], ["-S", "/serverfixes", "-B", str(work / "policy")])
 
 

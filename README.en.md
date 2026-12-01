@@ -184,11 +184,9 @@ python tools/build_paired.py --sdk-source <s2sdk-source> --sdk-build <s2sdk-buil
 python3 tools/build_paired.py --sdk-source <s2sdk-source> --sdk-build <s2sdk-build> --steamrt-image <image> --cs2-bin <game/bin/linuxsteamrt64>
 ```
 
-Artifacts are generated into `dist/imomoe-server-fixes-<platform>-<name>.zip`.
+Use `--work-dir <new-directory>` to put the ServerFixes build and its ZIP together. When `--funrounds-source` builds the SDK, it uses the output's `sdk/` subdirectory if the output is inside FunRounds' `.work/` or the shared work root's `sessions/` or `cache/`. For any other output, the SDK gets its own directory under the shared `sessions/` or, without a shared root, FunRounds' `.work/`. The SDK command in the build log gives its path.
 
-Set `IMOMOE_WORK_ROOT` to put the build session in its `sessions/serverfixes-<name>` directory.
-With `--funrounds-source`, use a FunRounds SDK builder that supports shared work roots; its session goes in `sessions/serverfixes-sdk-<name>`.
-If the variable is unset or blank, the sessions stay in the respective ServerFixes and FunRounds `.work/` directories.
+Without `--work-dir`, the ZIP goes to `dist/imomoe-server-fixes-<platform>-<name>.zip`. With `IMOMOE_WORK_ROOT` set and a shared-root-aware SDK builder, the two sessions use `sessions/serverfixes-<name>` and `sessions/serverfixes-sdk-<name>`. When the variable is unset or blank, each session uses its own checkout's `.work/`.
 
 - [Dependencies](docs/DEPENDENCIES.md) · [Native Faults](docs/NATIVE_FAULTS.md#english) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 

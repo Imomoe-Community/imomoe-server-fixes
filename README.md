@@ -195,11 +195,11 @@ python tools/build_paired.py --sdk-source <s2sdk-source> --sdk-build <s2sdk-buil
 python3 tools/build_paired.py --sdk-source <s2sdk-source> --sdk-build <s2sdk-build> --steamrt-image <image> --cs2-bin <game/bin/linuxsteamrt64>
 ```
 
-产物将输出至 `dist/imomoe-server-fixes-<platform>-<name>.zip`。
-<sub><sup>Artifacts generated into `dist/imomoe-server-fixes-<platform>-<name>.zip`.</sup></sub>
+用 `--work-dir <新目录>` 指定 ServerFixes 构建目录，ZIP 也写在这里。用 `--funrounds-source` 从源码构建配对 SDK 时，如果该目录位于 FunRounds 的 `.work/` 或共享工作根的 `sessions/`、`cache/` 下，SDK 放在其 `sdk/` 子目录；否则 SDK 单独放在共享的 `sessions/`（未设共享根时用 FunRounds 的 `.work/`）。构建日志中的 SDK 命令会给出实际路径。<br>
+<sub><sup>`--work-dir <new-directory>` puts the ServerFixes build and ZIP together. With `--funrounds-source`, SDK intermediates go in its `sdk/` subdirectory when the output is inside FunRounds' `.work/` or the shared `sessions/` or `cache/`; otherwise the SDK command in the log points to its separate workspace.</sup></sub>
 
-设置 `IMOMOE_WORK_ROOT` 可将构建会话移至该目录的 `sessions/serverfixes-<name>`。使用 `--funrounds-source` 时，需选用支持共享工作目录的 FunRounds 构建脚本；SDK 会话位于 `sessions/serverfixes-sdk-<name>`。变量未设置或仅含空白时，两个会话分别保留在 ServerFixes 与 FunRounds 各自的 `.work/` 中。<br>
-<sub><sup>Set `IMOMOE_WORK_ROOT` to put the build session in its `sessions/serverfixes-<name>` directory. With `--funrounds-source`, use a FunRounds SDK builder that supports shared work roots; its session goes in `sessions/serverfixes-sdk-<name>`. If the variable is unset or blank, the sessions stay in the respective ServerFixes and FunRounds `.work/` directories.</sup></sub>
+省略 `--work-dir` 时，ZIP 写入 `dist/imomoe-server-fixes-<platform>-<name>.zip`。设置 `IMOMOE_WORK_ROOT` 时，构建会话位于该根的 `sessions/serverfixes-<name>` 和 `sessions/serverfixes-sdk-<name>`；变量未设置或为空白时，各自使用所属仓库的 `.work/`。共享工作根需要支持它的 FunRounds SDK 构建脚本。<br>
+<sub><sup>Without `--work-dir`, find the ZIP in `dist/`. Named sessions use `IMOMOE_WORK_ROOT/sessions` with a shared-root-aware SDK builder, or each checkout's `.work/` when the variable is unset or blank.</sup></sub>
 
 - [依赖与构建输入 / Dependencies](docs/DEPENDENCIES.md) · [原生修复说明 / Native Faults](docs/NATIVE_FAULTS.md) · [贡献指南 / Contributing](CONTRIBUTING.md) · [安全通告 / Security](SECURITY.md) · [版本记录 / Changelog](CHANGELOG.md)
 

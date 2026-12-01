@@ -4,12 +4,14 @@
 from __future__ import annotations
 import argparse
 import importlib.util
+import json
 import os
 from datetime import datetime
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+from uuid import uuid4
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,10 +37,6 @@ def run(args: list[str | Path], *, cwd: Path | None = None) -> None:
     if status:
         raise subprocess.CalledProcessError(status, command)
 
-def choose_sdk_source(sdk_work: Path, resume_source: Path | None) -> Path:
-    """Pair CMake inputs with the source checkout the SDK builder actually used."""
-    return resume_source.resolve() if resume_source else sdk_work / "source"
-
 def load_sdk(main_source: Path):
     path = main_source / "scripts/build-sdk.py"
     spec = importlib.util.spec_from_file_location("paired_sdk_builder", path)
@@ -62,7 +60,7 @@ def main() -> None:
     work_location = parser.add_mutually_exclusive_group()
     work_location.add_argument("--work-name", help="unique session name in IMOMOE_WORK_ROOT/sessions or checkout-local "
                                             ".work; defaults to the current timestamp")
-    work_location.add_argument("--work-dir", type=Path, help="new directory for build outputs and the resulting ZIP")
+    work_location.add_argument("--work-dir", type=Path, help="new directory for the ServerFixes build and resulting ZIP")
     parser.add_argument("--resume-source", type=Path, help="reuse a clean pinned SDK source checkout for the selected host")
     parser.add_argument("--cs2-bin", type=Path, help="CS2 game/bin/win64 or game/bin/linuxsteamrt64 for callback tests; defaults to CS2_GAME_BIN")
     args = parser.parse_args()
@@ -77,7 +75,7 @@ def main() -> None:
     if work.exists():
         parser.error(f"Work directory already exists; choose another --work-name: {work}")
     sdk_args = None
-    sdk = None
+    container = args.steamrt_image
     if main_source:
         if args.sdk_build or args.steamrt_image:
             parser.error("--sdk-build and --steamrt-image are for --sdk-source")
@@ -93,8 +91,15 @@ def main() -> None:
         if generator is None or not generator.is_file():
             parser.error("Install plugify-gen 1.2.15 in plugify-gen-v1.2.15 under IMOMOE_WORK_ROOT/tools "
                          "or a checkout's .work/tools, or pass --generator PATH")
-        sdk_work = work / "sdk" if args.work_dir else (
-            (sessions if sessions else main_source / ".work") / f"serverfixes-sdk-{work_name}")
+        sdk_sessions = sessions or main_source / ".work"
+        sdk_work = sdk_sessions / f"serverfixes-sdk-{work_name}"
+        if args.work_dir:
+            sdk_roots = [main_source / ".work"]
+            if work_root:
+                sdk_roots.extend([sessions, work_root / "cache"])
+            # Keep an existing all-in-one layout; unrelated output directories can share a basename.
+            sdk_work = (work / "sdk" if any(work.is_relative_to(root) for root in sdk_roots)
+                        else sdk_sessions / f"serverfixes-sdk-{uuid4().hex[:12]}")
         if sdk_work.exists():
             parser.error(f"SDK work directory already exists; choose another --work-name: {sdk_work}")
         sdk = load_sdk(main_source)
@@ -105,7 +110,7 @@ def main() -> None:
             sdk_args += ["--container-image", sdk.STEAMRT_BASE_IMAGE]
         if args.resume_source:
             sdk_args += ["--resume-source", args.resume_source.resolve()]
-        source = choose_sdk_source(sdk_work, args.resume_source)
+        source = args.resume_source.resolve() if args.resume_source else sdk_work / "source"
         build = sdk_work / "build"
     else:
         if args.generator or args.resume_source:
@@ -120,9 +125,9 @@ def main() -> None:
         target = "windows-x64" if sys.platform == "win32" else "linux-x64"
         if target == "windows-x64":
             cache = (build / "CMakeCache.txt").read_text(encoding="utf-8")
-            generator = next((line.split("=", 1)[1] for line in cache.splitlines()
-                              if line.startswith("CMAKE_GENERATOR:INTERNAL=")), "")
-            if not generator.startswith("Visual Studio "):
+            visual_studio = next((line.split("=", 1)[1] for line in cache.splitlines()
+                                  if line.startswith("CMAKE_GENERATOR:INTERNAL=")), "")
+            if not visual_studio.startswith("Visual Studio "):
                 parser.error("Configure the Windows S2SDK build with a Visual Studio generator and -A x64")
         elif not args.steamrt_image:
             parser.error("Linux builds with --sdk-source require --steamrt-image")
@@ -141,6 +146,11 @@ def main() -> None:
     run([sys.executable, "-m", "unittest", "discover", "-s", ROOT / "tools/tests", "-p", "test_*.py"])
     if sdk_args:
         run(sdk_args)
+        record = json.loads((sdk_work / "output/sdk-build.json").read_text(encoding="utf-8"))
+        if target == "windows-x64":
+            visual_studio = record["cmake_generator"]
+        else:
+            container = record["build_environment"]["image_id"]
     plugify = source / "external/plugify/include"
     source_sdk = source / "external/sourcesdk"
     config = [
@@ -154,18 +164,13 @@ def main() -> None:
     policy = work / "policy"
     production = work / "production"
     if target == "windows-x64":
-        cmake_gen = ["-G", sdk.windows_cmake_generator() if sdk else generator, "-A", "x64"]
+        cmake_gen = ["-G", visual_studio, "-A", "x64"]
         build_args = ["--config", "Release", "--parallel", "1", "--", "/nr:false"]
         container = None
     else:
         cmake_gen = ["-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_C_COMPILER=/usr/bin/gcc-14",
                      "-DCMAKE_CXX_COMPILER=/usr/bin/g++-14"]
         build_args = ["--config", "Release", "--parallel", str(min(4, os.cpu_count() or 1))]
-        if sdk:
-            sdk.prepare_steamrt_build_image(sdk.STEAMRT_BASE_IMAGE)
-            container = sdk.STEAMRT_BUILD_IMAGE
-        else:
-            container = args.steamrt_image
 
     if container:
         mounts = [(ROOT, "/serverfixes" if main_source else str(ROOT), ""),

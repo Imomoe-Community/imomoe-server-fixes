@@ -8,11 +8,11 @@ import json
 import os
 from datetime import datetime
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 from uuid import uuid4
-import zipfile
+
+from package_plugin import package_plugin
 
 ROOT = Path(__file__).resolve().parents[1]
 GENERATED_INCLUDE = ROOT / "generated-s2sdk/external/plugify/include"
@@ -224,49 +224,8 @@ def main() -> None:
     cmake(["ctest", "--test-dir", policy, "--build-config", "Release", "--output-on-failure"], test_runtime=True)
     cmake(["cmake", "-S", ROOT, "-B", production, *cmake_gen, *config])
     cmake(["cmake", "--build", production, "--target", "imomoe-server-fixes", *build_args])
-    binary = production / "bin" / ("imomoe-server-fixes.dll" if target == "windows-x64" else "libimomoe-server-fixes.so")
-    if not binary.is_file():
-        raise FileNotFoundError(f"Expected production plugin missing: {binary}")
-    package = work / "package"
-    plugin = package / "game/csgo/addons/plugify/envs/imomoe_server_fixes"
-    plugin_bin = plugin / "bin"
-    plugin_bin.mkdir(parents=True)
-    shutil.copy2(binary, plugin_bin / binary.name)
-    shutil.copy2(ROOT / "imomoe_server_fixes.pplugin", plugin / "imomoe_server_fixes.pplugin")
-    shutil.copy2(ROOT / "LICENSE", plugin / "LICENSE")
-    third_party = plugin / "THIRD_PARTY"
-    third_party.mkdir()
-    license_names = ("LICENSE", "LICENSE.txt", "LICENSE.md", "COPYING", "COPYING.txt")
-    license_files = [path for path in source.rglob("*") if path.is_file() and path.name in license_names
-                     and ".git" not in path.parts and "build" not in path.parts]
-    if not license_files:
-        raise FileNotFoundError(f"Pinned SDK source tree contains no third-party license files: {source}")
-    for path in license_files:
-        destination = third_party / path.relative_to(source)
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(path, destination)
-    (plugin / "gamedata").mkdir()
-    shutil.copy2(ROOT / "gamedata/imomoe_server_fixes.jsonc", plugin / "gamedata/imomoe_server_fixes.jsonc")
     archive = (work if args.work_dir else ROOT / "dist") / f"imomoe-server-fixes-{target}-{work_name}.zip"
-    archive.parent.mkdir(exist_ok=True)
-    if archive.exists():
-        raise FileExistsError(archive)
-    with zipfile.ZipFile(archive, "x", compression=zipfile.ZIP_DEFLATED) as zf:
-        for path in sorted(package.rglob("*")):
-            if path.is_file():
-                zf.write(path, path.relative_to(package).as_posix())
-    required = {f"game/csgo/addons/plugify/envs/imomoe_server_fixes/bin/{binary.name}",
-                "game/csgo/addons/plugify/envs/imomoe_server_fixes/imomoe_server_fixes.pplugin",
-                "game/csgo/addons/plugify/envs/imomoe_server_fixes/gamedata/imomoe_server_fixes.jsonc",
-                "game/csgo/addons/plugify/envs/imomoe_server_fixes/LICENSE"}
-    with zipfile.ZipFile(archive) as zf:
-        missing = required - set(zf.namelist())
-        if missing:
-            raise RuntimeError(f"Package is missing required files: {sorted(missing)}")
-    if not any(name.startswith("game/csgo/addons/plugify/envs/imomoe_server_fixes/THIRD_PARTY/")
-               for name in zipfile.ZipFile(archive).namelist()):
-        raise RuntimeError("Package is missing paired SDK third-party license files")
-    print(f"Verified {target} package: {archive}")
+    package_plugin(ROOT, target, production / "bin", source, archive, stage=work / "package")
 
 if __name__ == "__main__":
     main()

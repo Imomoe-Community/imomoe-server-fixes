@@ -1,7 +1,7 @@
-import importlib.util
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -9,9 +9,8 @@ from unittest.mock import patch
 import zipfile
 
 SCRIPT = Path(__file__).resolve().parents[1] / "build_paired.py"
-SPEC = importlib.util.spec_from_file_location("serverfixes_build_paired", SCRIPT)
-MODULE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(MODULE)
+sys.path.insert(0, str(SCRIPT.parent))
+import build_paired as MODULE
 
 
 class ReachedConfigure(Exception):
@@ -26,17 +25,20 @@ class PairedBuildSourceTests(unittest.TestCase):
     def test_windows_packaging_uses_supplied_sdk_and_explicit_output_directory(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
-            source, build, game_bin = (root / name for name in ("source", "build", "game-bin"))
+            source, build, game_bin = (root / name for name in ("build/source", "cmake", "game-bin"))
             for directory in (source, build, game_bin):
-                directory.mkdir()
+                directory.mkdir(parents=True)
             (source / "plugify-plugin-s2sdk.pplugin.in").touch()
-            (source / "LICENSE").touch()
+            for rel in ("LICENSE", "external/lib/LICENSE.md", "external/lib/build/LICENSE", ".git/COPYING"):
+                license_file = source / rel
+                license_file.parent.mkdir(parents=True, exist_ok=True)
+                license_file.write_text(rel, encoding="utf-8")
             (build / "CMakeCache.txt").write_text("CMAKE_GENERATOR:INTERNAL=Visual Studio 18 2026\n", encoding="utf-8")
             (game_bin / "tier0.dll").touch()
             repo = root / "repo"
             (repo / "gamedata").mkdir(parents=True)
             for path in ("LICENSE", "imomoe_server_fixes.pplugin", "gamedata/imomoe_server_fixes.jsonc"):
-                (repo / path).touch()
+                (repo / path).write_text(f"plugin {path}", encoding="utf-8")
             work = root / "explicit" / "smoke"
 
             def run(command):
@@ -49,7 +51,7 @@ class PairedBuildSourceTests(unittest.TestCase):
                 elif command[:3] == ["cmake", "--build", work / "production"]:
                     binary = work / "production/bin/imomoe-server-fixes.dll"
                     binary.parent.mkdir(parents=True)
-                    binary.write_bytes(b"test DLL")
+                    binary.write_bytes(b"MZ test DLL")
 
             argv = [str(SCRIPT), "--sdk-source", str(source), "--sdk-build", str(build),
                     "--cs2-bin", str(game_bin), "--work-dir", str(work)]
@@ -61,10 +63,20 @@ class PairedBuildSourceTests(unittest.TestCase):
                   patch.object(MODULE, "run", run)):
                 MODULE.main()
 
+            plugin = "game/csgo/addons/plugify/envs/imomoe_server_fixes"
+            expected = {
+                "bin/imomoe-server-fixes.dll": b"MZ test DLL",
+                "imomoe_server_fixes.pplugin": b"plugin imomoe_server_fixes.pplugin",
+                "gamedata/imomoe_server_fixes.jsonc": b"plugin gamedata/imomoe_server_fixes.jsonc",
+                "LICENSE": b"plugin LICENSE",
+                "THIRD_PARTY/LICENSE": b"LICENSE",
+                "THIRD_PARTY/external/lib/LICENSE.md": b"external/lib/LICENSE.md",
+            }
             with zipfile.ZipFile(work / "imomoe-server-fixes-windows-x64-smoke.zip") as archive:
-                self.assertEqual(archive.read(
-                    "game/csgo/addons/plugify/envs/imomoe_server_fixes/bin/imomoe-server-fixes.dll"
-                ), b"test DLL")
+                self.assertEqual(set(archive.namelist()), {f"{plugin}/{rel}" for rel in expected})
+                for rel, contents in expected.items():
+                    self.assertEqual(archive.read(f"{plugin}/{rel}"), contents)
+                    self.assertEqual((work / "package" / plugin / rel).read_bytes(), contents)
             self.assertFalse((repo / "dist").exists())
 
     def test_paired_session_paths_and_generator_precedence(self):

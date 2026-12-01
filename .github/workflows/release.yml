@@ -207,55 +207,13 @@ jobs:
           done <<< "$ldd_out"
 
       - name: Package archive
-        shell: python
+        shell: pwsh
         env:
           PLATFORM: ${{ matrix.platform }}
           BASE_VERSION: ${{ needs.prepare.outputs.base_version }}
-        run: |
-          import os
-          from pathlib import Path
-          from zipfile import ZIP_DEFLATED, ZipFile
-
-          platform = os.environ["PLATFORM"]
-          base_version = os.environ["BASE_VERSION"]
-          windows = platform == "windows-x64"
-          magic = b"MZ" if windows else b"\x7fELF"
-          bin_name = "imomoe-server-fixes.dll" if windows else "libimomoe-server-fixes.so"
-          binary = Path(".work/production/bin") / bin_name
-          if not binary.is_file():
-              raise FileNotFoundError(binary)
-          with binary.open("rb") as fh:
-              if fh.read(len(magic)) != magic:
-                  raise ValueError(f"Binary does not match {platform}: {binary}")
-
-          plugin = "game/csgo/addons/plugify/envs/imomoe_server_fixes"
-          files = {
-              f"{plugin}/bin/{bin_name}": binary,
-              f"{plugin}/imomoe_server_fixes.pplugin": Path("imomoe_server_fixes.pplugin"),
-              f"{plugin}/gamedata/imomoe_server_fixes.jsonc": Path("gamedata/imomoe_server_fixes.jsonc"),
-              f"{plugin}/LICENSE": Path("LICENSE"),
-          }
-          s2sdk_src = Path(".work/s2sdk-src")
-          license_names = {"LICENSE", "LICENSE.txt", "LICENSE.md", "COPYING", "COPYING.txt"}
-          license_files = [
-              p for p in s2sdk_src.rglob("*")
-              if p.is_file() and p.name in license_names and ".git" not in p.parts and "build" not in p.parts
-          ]
-          if not license_files:
-              raise FileNotFoundError(f"Pinned SDK source contains no license files: {s2sdk_src}")
-          for p in license_files:
-              rel = p.relative_to(s2sdk_src).as_posix()
-              files[f"{plugin}/THIRD_PARTY/{rel}"] = p
-
-          archive = Path(f"dist/imomoe-server-fixes-{base_version}-{platform}.zip")
-          archive.parent.mkdir(parents=True, exist_ok=True)
-          with ZipFile(archive, "w", compression=ZIP_DEFLATED) as zf:
-              for arcname in sorted(files):
-                  zf.write(files[arcname], arcname)
-          with ZipFile(archive) as zf:
-              if set(zf.namelist()) != files.keys() or zf.testzip() is not None:
-                  raise ValueError(f"Archive validation failed: {archive}")
-          print(f"Verified package: {archive}")
+        run: >-
+          python tools/package_plugin.py "$env:PLATFORM" .work/production/bin .work/s2sdk-src
+          "dist/imomoe-server-fixes-$env:BASE_VERSION-$env:PLATFORM.zip"
 
       - uses: actions/upload-artifact@v7.0.2
         with:

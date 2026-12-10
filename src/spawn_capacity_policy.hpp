@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 namespace imomoe::server_fixes::spawn_capacity {
@@ -121,6 +122,29 @@ constexpr bool IsSafeMapName( std::string_view map ) noexcept {
 		}
 	}
 	return true;
+}
+
+constexpr bool IsEngineMapName( std::string_view map ) noexcept {
+	constexpr std::string_view workshop = "workshop/";
+	if ( !map.starts_with( workshop ) ) {
+		return IsSafeMapName( map );
+	}
+	map.remove_prefix( workshop.size() );
+	const auto separator = map.find( '/' );
+	// A Workshop published-file ID is an unsigned 64-bit decimal value.
+	return separator > 0 && separator <= 20 &&
+		map.substr( 0, separator ).find_first_not_of( "0123456789" ) == std::string_view::npos &&
+		IsSafeMapName( map.substr( separator + 1 ) );
+}
+
+inline std::string ManualPointMapKey( std::string_view map ) {
+	if ( !IsEngineMapName( map ) ) {
+		return {};
+	}
+	std::string key( map );
+	// Dots flatten the Workshop path without colliding with ordinary map names.
+	std::replace( key.begin(), key.end(), '/', '.' );
+	return key;
 }
 
 constexpr bool IsCapacityFailure( Team team, std::int32_t reason ) noexcept {

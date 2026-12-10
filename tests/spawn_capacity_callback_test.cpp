@@ -1235,7 +1235,7 @@ void TestManualSpawnRecoversMapWithoutValidNativeSourceAndSkipsInvalidFirst() {
 	const auto previousMaxPlayers = g_actualMaxPlayers;
 	const auto previousGameDirectory = g_gameDirectory;
 	g_actualMaxPlayers = 2;
-	ResetSpawnModule( "workshop_arena" );
+	ResetSpawnModule( "workshop/123456/workshop_arena" );
 	g_rulesMaxTerrorists = 2;
 	g_rulesMaxCounterTerrorists = 2;
 	const auto ticks = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -1283,6 +1283,9 @@ void TestManualSpawnRecoversMapWithoutValidNativeSourceAndSkipsInvalidFirst() {
 	plg::vector<plg::string> saveArguments;
 	saveArguments.push_back( plg::string( "sf_spawn_save" ) );
 	(void)OnSpawnSaveCommand( -1, s2sdk::ConCommandContext::Console, saveArguments );
+	Require( std::filesystem::is_regular_file(
+		g_gameDirectory / "cfg/imomoe_server_fixes/spawn_capacity/workshop.123456.workshop_arena.cfg" ),
+		"Workshop manual spawn points must use one flat file keyed by workshop ID and map name" );
 	std::vector<SpawnPoint> loaded;
 	std::string error;
 	Require( LoadManualPoints( g_currentMap, loaded, error ) && loaded.size() == 1 &&
@@ -1635,12 +1638,12 @@ void TestAutomaticCapacityBatchesGrowthAndShrink() {
 	g_actualMaxPlayers = previousMaxPlayers;
 }
 
-void TestActualSameNameMapCallbacksRebuildWithoutDuplicates() {
+void TestActualSameNameMapCallbacksRebuildWithoutDuplicates( std::string_view map ) {
 	using namespace imomoe::server_fixes::spawn_capacity;
 	using imomoe::server_fixes::runtime_lifecycle::SchemaQueriesReady;
 	const auto previousMaxPlayers = g_actualMaxPlayers;
 	g_actualMaxPlayers = 6;
-	ResetSpawnModule( "de_mirage" );
+	ResetSpawnModule( std::string( map ) );
 	Require( imomoe::server_fixes::runtime_lifecycle::Shutdown(), "plugin lifecycle state should begin clean" );
 	Require( !SchemaQueriesReady(), "schema access starts closed before the SDK map-start callback" );
 	g_schemaOffsetReadCalls = 0;
@@ -1686,7 +1689,7 @@ void TestActualSameNameMapCallbacksRebuildWithoutDuplicates() {
 	DispatchMapStart();
 	Require( SchemaQueriesReady(), "the next SDK map-start dispatch must reopen schema readiness" );
 	const auto mapStartStatus = Update( true );
-	Require( g_currentMap == "de_mirage" && !g_mapPrepared && g_manualPoints.size() == 1 &&
+	Require( g_currentMap == map && !g_mapPrepared && g_manualPoints.size() == 1 &&
 		g_ownedSpawns.size() == static_cast<std::size_t>( g_actualMaxPlayers ),
 		"the actual map-start callback must restore manual capacity before the first team round" );
 	Require( !mapStartStatus.available && mapStartStatus.reason.find( "T has no valid" ) != std::string::npos,
@@ -2021,7 +2024,8 @@ int main() {
 	TestProductionManualSaveLoadRoundTrip();
 	TestDisabledHostageDoesNotOwnFeatureListeners();
 	TestAutomaticCapacityBatchesGrowthAndShrink();
-	TestActualSameNameMapCallbacksRebuildWithoutDuplicates();
+	TestActualSameNameMapCallbacksRebuildWithoutDuplicates( "de_mirage" );
+	TestActualSameNameMapCallbacksRebuildWithoutDuplicates( "workshop/123456/de_mirage" );
 	TestDisabledModuleSameNameReloadInvalidatesTemplateQualification();
 	TestSpectatorExternalNonIntegerAndMapGenerationOwnership();
 	TestSpectatorDisableBetweenMapEndAndMapStartRestoresConVarFirst();

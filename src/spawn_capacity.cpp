@@ -788,7 +788,8 @@ void Reply( std::int32_t slot, s2sdk::ConCommandContext context, std::string_vie
 }
 
 std::filesystem::path ManualPointFilePath( std::string_view map ) {
-	if ( !IsSafeMapName( map ) ) {
+	const auto key = ManualPointMapKey( map );
+	if ( key.empty() ) {
 		throw std::runtime_error( "current map name is not a safe file name" );
 	}
 	const auto gameDirectory = s2sdk::GetGameDirectory();
@@ -798,7 +799,7 @@ std::filesystem::path ManualPointFilePath( std::string_view map ) {
 		gameDirectoryUtf8.push_back( static_cast<char8_t>( static_cast<unsigned char>( gameDirectory[index] ) ) );
 	}
 	const std::filesystem::path gamePath( gameDirectoryUtf8 );
-	return gamePath / "cfg" / "imomoe_server_fixes" / "spawn_capacity" / ( std::string( map ) + ".cfg" );
+	return gamePath / "cfg" / "imomoe_server_fixes" / "spawn_capacity" / ( key + ".cfg" );
 }
 
 bool SaveManualPoints( const std::vector<SpawnPoint>& points, std::string& error ) noexcept {
@@ -1880,7 +1881,7 @@ void SpawnMapEntities() noexcept {
 void CompleteMapLoad() noexcept {
 	g_mapPrepared = false;
 	g_mapReason.clear();
-	if ( !IsSafeMapName( g_currentMap ) ) {
+	if ( !IsEngineMapName( g_currentMap ) ) {
 		g_mapReason = "current map name is empty or invalid";
 		return;
 	}
@@ -2263,7 +2264,7 @@ bool IsAdminCommandAllowed( std::int32_t slot, s2sdk::ConCommandContext context 
 		Reply( slot, context, "[ServerFixes] spawn point administration is available only in the server console" );
 		return false;
 	}
-	if ( !g_mapDataLoaded || g_mapLifecycle.mapEndPending || g_rebuildPending || !IsSafeMapName( g_currentMap ) ) {
+	if ( !g_mapDataLoaded || g_mapLifecycle.mapEndPending || g_rebuildPending ) {
 		Reply( slot, context, "[ServerFixes] current map data is not ready for spawn-point administration: " + g_mapReason );
 		return false;
 	}
@@ -2556,7 +2557,7 @@ bool RebuildAfterMapEnd() noexcept {
 	try {
 		const auto currentMap = s2sdk::GetCurrentMap();
 		const std::string mapName( View( currentMap ) );
-		if ( !IsSafeMapName( mapName ) ) {
+		if ( !IsEngineMapName( mapName ) ) {
 			g_mapReason = "waiting for the new map name after map end";
 			return false;
 		}

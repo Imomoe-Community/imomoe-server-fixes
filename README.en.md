@@ -104,6 +104,8 @@ The plugin loads `game/csgo/cfg/imomoe/imomoe_server_fixes.cfg` at startup and w
 | `sf_spawn_remove` | `<id>` | Removes a specific manual spawn point without touching native spawns. |
 | `sf_spawn_save` | None | Saves manual spawn points to `cfg/imomoe_server_fixes/spawn_capacity/<map>.cfg` for future map loads. |
 
+A Workshop map reported as `workshop/<id>/<map>` uses the file `workshop.<id>.<map>.cfg` in the same directory.
+
 In `sf_status`, `hostage_compat` `CT` reports rescue-zone observer readiness and any map or game-mode restriction. `T` is evaluated independently, so `available=1` may reflect only T-side availability. `CT=ready` describes the observer; check native events for an individual rescue result.
 
 ---

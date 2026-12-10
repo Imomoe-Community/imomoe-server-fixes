@@ -12,11 +12,13 @@
 using imomoe::server_fixes::spawn_capacity::AdditionalPointsNeeded;
 using imomoe::server_fixes::spawn_capacity::EffectiveTeamCapacity;
 using imomoe::server_fixes::spawn_capacity::IsCapacityFailure;
+using imomoe::server_fixes::spawn_capacity::IsEngineMapName;
 using imomoe::server_fixes::spawn_capacity::IsSafeMapName;
 using imomoe::server_fixes::spawn_capacity::IsServerConsoleMutation;
 using imomoe::server_fixes::spawn_capacity::JoinRetryEpoch;
 using imomoe::server_fixes::spawn_capacity::JoinRetryIdentity;
 using imomoe::server_fixes::spawn_capacity::MapLifecycle;
+using imomoe::server_fixes::spawn_capacity::ManualPointMapKey;
 using imomoe::server_fixes::spawn_capacity::ManualPointRow;
 using imomoe::server_fixes::spawn_capacity::ParseManualPointRow;
 using imomoe::server_fixes::spawn_capacity::RetryFacts;
@@ -114,11 +116,20 @@ void TestManualCommandsAreServerConsoleOnly() {
 }
 
 void TestMapNamesStayWithinOnePerMapFile() {
-	Require( IsSafeMapName( "de_poseidon" ), "ordinary map names should be accepted" );
-	Require( IsSafeMapName( "workshop-123456-map_name" ), "workshop-style map names should be accepted" );
-	Require( !IsSafeMapName( "" ), "empty map names should be rejected" );
-	Require( !IsSafeMapName( "../cfg/server" ), "path separators must not enter the save path" );
-	Require( !IsSafeMapName( "map name" ), "spaces must not enter the save path" );
+	Require( IsEngineMapName( "de_poseidon" ) && ManualPointMapKey( "de_poseidon" ) == "de_poseidon",
+		"ordinary maps keep their existing storage key" );
+	Require( ManualPointMapKey( "workshop-123456-map_name" ) == "workshop-123456-map_name",
+		"flat map names resembling Workshop paths keep their existing storage key" );
+	Require( !IsSafeMapName( "workshop/123456/map_name" ) && IsEngineMapName( "workshop/123456/map_name" ),
+		"engine Workshop identities are accepted without relaxing the flat-name validator" );
+	Require( ManualPointMapKey( "workshop/123456/map_name" ) == "workshop.123456.map_name" &&
+		ManualPointMapKey( "workshop/654321/map_name" ) == "workshop.654321.map_name",
+		"same-name Workshop maps with different IDs have separate flat storage keys" );
+	for ( const auto* invalid : { "", "../cfg/server", "map name", "workshop//map_name", "workshop/x/map_name",
+		"workshop/123/../server", "workshop/123/cfg\\server", "workshop.123.map_name" } ) {
+		Require( !IsEngineMapName( invalid ) && ManualPointMapKey( invalid ).empty(),
+			"invalid or path-traversing identities must not produce a storage key" );
+	}
 }
 
 void TestSavedManualPointRowLoadsWithoutAnExtraColumn() {

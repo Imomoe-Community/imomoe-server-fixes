@@ -131,7 +131,9 @@ s2sdk::OnMapStartCallback g_spawnMapStartCallback{};
 s2sdk::OnMapEndCallback g_spectatorMapEndCallback{};
 std::vector<s2sdk::OnMapStartCallback> g_mapStartListeners;
 std::vector<s2sdk::OnMapEndCallback> g_mapEndListeners;
-std::int32_t g_eventHookCalls{};
+std::vector<std::string> g_eventHookCalls;
+std::vector<std::string> g_eventUnhookCalls;
+std::string_view g_eventUnhookFailure;
 s2sdk::OnClientDisconnectCallback g_disconnectCallback{};
 bool g_spectatorSchemaChainAvailable{ true };
 struct SchemaSetCall {
@@ -659,13 +661,14 @@ bool FakeRemoveCommandListener( const plg::string& name, s2sdk::ConCommandCallba
 	return true;
 }
 
-s2sdk::EventHookError FakeHookEvent( const plg::string&, s2sdk::EventCallback, s2sdk::HookMode ) {
-	++g_eventHookCalls;
+s2sdk::EventHookError FakeHookEvent( const plg::string& name, s2sdk::EventCallback, s2sdk::HookMode ) {
+	g_eventHookCalls.emplace_back( name.data(), name.size() );
 	return s2sdk::EventHookError::Okay;
 }
 
-s2sdk::EventHookError FakeUnhookEvent( const plg::string&, s2sdk::EventCallback, s2sdk::HookMode ) {
-	return s2sdk::EventHookError::Okay;
+s2sdk::EventHookError FakeUnhookEvent( const plg::string& name, s2sdk::EventCallback, s2sdk::HookMode ) {
+	const auto& event = g_eventUnhookCalls.emplace_back( name.data(), name.size() );
+	return event == g_eventUnhookFailure ? s2sdk::EventHookError::NotActive : s2sdk::EventHookError::Okay;
 }
 
 void FakeOnMapEndRegister( s2sdk::OnMapEndCallback callback ) {
@@ -1029,8 +1032,11 @@ void TestJointeamUsesGlobalPreAndFailureEventAsRetryBoundary() {
 	using namespace imomoe::server_fixes::spawn_capacity;
 	ResetSpawnModule( "de_poseidon" );
 	Require( g_commandListeners.empty(), "the previous fixture must have removed all command listeners" );
+	g_eventHookCalls.clear();
 	std::string error;
 	Require( RegisterRuntimeHooks( error ), "the actual runtime-hook registration path should install cleanly" );
+	Require( g_eventHookCalls == std::vector<std::string>{ "round_prestart", "player_death", "player_spawn", "jointeam_failed" },
+		"spawn capacity must install its event observers in registration order" );
 	Require( g_commandListeners.size() == 1 && g_commandListeners.front().name.empty() &&
 		g_commandListeners.front().callback == OnJoinCommandPre &&
 		g_commandListeners.front().mode == s2sdk::HookMode::Pre,
@@ -1062,8 +1068,16 @@ void TestJointeamUsesGlobalPreAndFailureEventAsRetryBoundary() {
 	Require( g_pendingRetries.size() == 1 && !g_joinAttempts[0],
 		"only one matching capacity failure event may queue the captured request, without a command Post callback" );
 
-	Require( UnregisterRuntimeHooks(), "the registered global callback and failure observer must clean up" );
+	g_eventUnhookCalls.clear();
+	g_eventUnhookFailure = "player_spawn";
+	Require( !UnregisterRuntimeHooks(), "a failed event detach must keep runtime cleanup pending" );
+	Require( g_eventUnhookCalls == std::vector<std::string>{ "round_prestart", "player_spawn", "player_death", "jointeam_failed" },
+		"spawn capacity must try all event observers in removal order despite one failed detach" );
 	Require( g_commandListeners.empty(), "runtime-hook cleanup must remove the global Pre listener by its empty name" );
+	g_eventUnhookCalls.clear();
+	g_eventUnhookFailure = {};
+	Require( UnregisterRuntimeHooks() && g_eventUnhookCalls == std::vector<std::string>{ "player_spawn" },
+		"retry must detach only the event observer whose earlier detach failed" );
 }
 
 void TestAdminCommandCleanupAndReregistration() {
@@ -1591,12 +1605,12 @@ void TestProductionManualSaveLoadRoundTrip() {
 
 void TestDisabledHostageDoesNotOwnFeatureListeners() {
 	using namespace imomoe::server_fixes;
-	const auto eventHooks = g_eventHookCalls;
+	const auto eventHooks = g_eventHookCalls.size();
 	Require( runtime_lifecycle::EnsureRegistered( hostage::OnMapEnd ), "plugin map listeners must be available" );
 	DispatchMapStart();
 	const auto disconnect = g_disconnectCallback;
 	(void)hostage::Update( false, 0 );
-	Require( runtime_lifecycle::SchemaQueriesReady() && g_eventHookCalls == eventHooks &&
+	Require( runtime_lifecycle::SchemaQueriesReady() && g_eventHookCalls.size() == eventHooks &&
 		g_disconnectCallback == disconnect,
 		"disabled hostage must leave plugin schema readiness independent and acquire no round/player hooks" );
 	Require( hostage::Shutdown() && runtime_lifecycle::Shutdown(),

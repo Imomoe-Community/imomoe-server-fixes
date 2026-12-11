@@ -52,10 +52,6 @@ constexpr std::string_view kSpawnListCommand = "sf_spawn_list";
 constexpr std::string_view kSpawnRemoveCommand = "sf_spawn_remove";
 constexpr std::string_view kSpawnSaveCommand = "sf_spawn_save";
 constexpr std::string_view kJoinTeamCommand = "jointeam";
-constexpr std::string_view kJoinFailedEvent = "jointeam_failed";
-constexpr std::string_view kRoundPrestartEvent = "round_prestart";
-constexpr std::string_view kPlayerDeathEvent = "player_death";
-constexpr std::string_view kPlayerSpawnEvent = "player_spawn";
 constexpr std::string_view kGameRulesClass = "CCSGameRules";
 constexpr std::string_view kSpawnEnabledField = "m_bEnabled";
 constexpr std::string_view kSpawnEntitySchemaClass = "SpawnPoint";
@@ -150,13 +146,8 @@ std::array<std::int32_t, 2> g_spawnListOffsets{ -1, -1 };
 bool g_enabled{};
 bool g_mapPrepared{};
 bool g_joinPreRegistered{};
-bool g_joinFailedRegistered{};
-bool g_roundPrestartRegistered{};
-bool g_playerDeathRegistered{};
-bool g_playerSpawnRegistered{};
 bool g_mapStartRegistered{};
 bool g_mapEndRegistered{};
-bool g_runtimeHooksRegistered{};
 bool g_mapLoadAttempted{};
 bool g_mapDataLoaded{};
 bool g_rebuildPending{};
@@ -181,6 +172,22 @@ s2sdk::ResultType OnRoundPrestartEvent( const plg::string& name, void* event, bo
 s2sdk::ResultType OnPlayerLifeBoundaryEvent( const plg::string& name, void* event, bool dontBroadcast ) noexcept;
 void OnMapStart() noexcept;
 void OnMapEnd() noexcept;
+
+enum RuntimeEventIndex { RoundPrestart, PlayerDeath, PlayerSpawn, JoinFailed };
+
+struct RuntimeEventHook {
+	std::string_view name;
+	s2sdk::EventCallback callback;
+	std::string_view registrationError;
+	bool owned{};
+};
+
+RuntimeEventHook g_runtimeEvents[]{
+	{ "round_prestart", OnRoundPrestartEvent, "could not register round_prestart observer" },
+	{ "player_death", OnPlayerLifeBoundaryEvent, "could not register player_death identity observer" },
+	{ "player_spawn", OnPlayerLifeBoundaryEvent, "could not register player_spawn identity observer" },
+	{ "jointeam_failed", OnJoinFailedEvent, "could not register jointeam_failed observer" },
+};
 
 std::string_view View( const plg::string& value ) noexcept {
 	return { value.data(), value.size() };
@@ -1972,35 +1979,14 @@ bool RegisterRuntimeHooks( std::string& error ) noexcept {
 			s2sdk::OnMapEnd_Register( OnMapEnd );
 			g_mapEndRegistered = true;
 		}
-		if ( !g_roundPrestartRegistered ) {
-			g_roundPrestartRegistered = s2sdk::HookEvent( plg::string( kRoundPrestartEvent ),
-				OnRoundPrestartEvent, s2sdk::HookMode::Post ) == s2sdk::EventHookError::Okay;
-			if ( !g_roundPrestartRegistered ) {
-				error = "could not register round_prestart observer";
-				return false;
+		for ( auto& hook : g_runtimeEvents ) {
+			if ( hook.owned ) {
+				continue;
 			}
-		}
-		if ( !g_playerDeathRegistered ) {
-			g_playerDeathRegistered = s2sdk::HookEvent( plg::string( kPlayerDeathEvent ),
-				OnPlayerLifeBoundaryEvent, s2sdk::HookMode::Post ) == s2sdk::EventHookError::Okay;
-			if ( !g_playerDeathRegistered ) {
-				error = "could not register player_death identity observer";
-				return false;
-			}
-		}
-		if ( !g_playerSpawnRegistered ) {
-			g_playerSpawnRegistered = s2sdk::HookEvent( plg::string( kPlayerSpawnEvent ),
-				OnPlayerLifeBoundaryEvent, s2sdk::HookMode::Post ) == s2sdk::EventHookError::Okay;
-			if ( !g_playerSpawnRegistered ) {
-				error = "could not register player_spawn identity observer";
-				return false;
-			}
-		}
-		if ( !g_joinFailedRegistered ) {
-			g_joinFailedRegistered = s2sdk::HookEvent( plg::string( kJoinFailedEvent ),
-				OnJoinFailedEvent, s2sdk::HookMode::Post ) == s2sdk::EventHookError::Okay;
-			if ( !g_joinFailedRegistered ) {
-				error = "could not register jointeam_failed observer";
+			hook.owned = s2sdk::HookEvent( plg::string( hook.name ), hook.callback,
+				s2sdk::HookMode::Post ) == s2sdk::EventHookError::Okay;
+			if ( !hook.owned ) {
+				error = hook.registrationError;
 				return false;
 			}
 		}
@@ -2012,7 +1998,6 @@ bool RegisterRuntimeHooks( std::string& error ) noexcept {
 				return false;
 			}
 		}
-		g_runtimeHooksRegistered = true;
 		return true;
 	} catch ( ... ) {
 		error = "runtime hook registration threw";
@@ -2023,40 +2008,17 @@ bool RegisterRuntimeHooks( std::string& error ) noexcept {
 bool UnregisterRuntimeHooks() noexcept {
 	bool clean = true;
 	try {
-		if ( g_roundPrestartRegistered ) {
-			const auto result = s2sdk::UnhookEvent( plg::string( kRoundPrestartEvent ), OnRoundPrestartEvent,
-				s2sdk::HookMode::Post );
-			if ( result != s2sdk::EventHookError::Okay ) {
-				clean = false;
-			} else {
-				g_roundPrestartRegistered = false;
+		for ( const auto index : { RoundPrestart, PlayerSpawn, PlayerDeath, JoinFailed } ) {
+			auto& hook = g_runtimeEvents[index];
+			if ( !hook.owned ) {
+				continue;
 			}
-		}
-		if ( g_playerSpawnRegistered ) {
-			const auto result = s2sdk::UnhookEvent( plg::string( kPlayerSpawnEvent ), OnPlayerLifeBoundaryEvent,
+			const auto result = s2sdk::UnhookEvent( plg::string( hook.name ), hook.callback,
 				s2sdk::HookMode::Post );
 			if ( result != s2sdk::EventHookError::Okay ) {
 				clean = false;
 			} else {
-				g_playerSpawnRegistered = false;
-			}
-		}
-		if ( g_playerDeathRegistered ) {
-			const auto result = s2sdk::UnhookEvent( plg::string( kPlayerDeathEvent ), OnPlayerLifeBoundaryEvent,
-				s2sdk::HookMode::Post );
-			if ( result != s2sdk::EventHookError::Okay ) {
-				clean = false;
-			} else {
-				g_playerDeathRegistered = false;
-			}
-		}
-		if ( g_joinFailedRegistered ) {
-			const auto result = s2sdk::UnhookEvent( plg::string( kJoinFailedEvent ), OnJoinFailedEvent,
-				s2sdk::HookMode::Post );
-			if ( result != s2sdk::EventHookError::Okay ) {
-				clean = false;
-			} else {
-				g_joinFailedRegistered = false;
+				hook.owned = false;
 			}
 		}
 		if ( g_joinPreRegistered ) {
@@ -2077,9 +2039,6 @@ bool UnregisterRuntimeHooks() noexcept {
 		}
 	} catch ( ... ) {
 		clean = false;
-	}
-	if ( clean ) {
-		g_runtimeHooksRegistered = false;
 	}
 	return clean;
 }

@@ -42,6 +42,19 @@ int main() {
 
 	clock.OnMapStart( now );
 	MatchState match{ false, false, 3.0f, 7, 69.0f };
+	if ( clock.Observe( now + 30s, 30s, true, false, match, config ) != RefreshStep::None ) {
+		return EXIT_FAILURE;
+	}
+	match.ended = true;
+	if ( clock.Observe( now + 31s, 31s, false, false, match, config ) != RefreshStep::None ||
+		clock.Observe( now + 56s, 56s, false, false, match, config ) != RefreshStep::None ||
+		clock.Observe( now + 57s, 57s, false, false, match, config ) != RefreshStep::ReloadIdle ||
+		clock.Observe( now + 58s, 58s, false, false, match, config ) != RefreshStep::None ) {
+		return EXIT_FAILURE;
+	}
+
+	clock.OnMapStart( now );
+	match.ended = false;
 	if ( clock.Observe( now + 89s, 89s, true, false, match, config ) != RefreshStep::None ||
 		clock.Observe( now + 90s, 90s, true, false, match, config ) != RefreshStep::Armed ||
 		clock.Observe( now + 120s, 120s, true, false, match, config ) != RefreshStep::WarnRound ||

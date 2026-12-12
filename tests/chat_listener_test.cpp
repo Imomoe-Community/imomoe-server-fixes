@@ -39,12 +39,9 @@ int main() {
 	Check( UnregisterListener( state, [] { return true; } ), "successful removal clears registration" );
 	Check( !state.registered && state.available && std::string_view( state.reason ) == "disabled", "successful removal records the disabled state" );
 
-	bool lifecycleActive = true;
-	const bool liveCvar = true;
-	Check( CanRunCallback( lifecycleActive, liveCvar ), "an active plugin honors an enabled chat ConVar" );
-	lifecycleActive = false;
-	Check( !CanRunCallback( lifecycleActive, liveCvar ), "End keeps a residual callback inactive even when the ConVar remains true" );
-	Check( !CanRunCallback( lifecycleActive, liveCvar ), "updates after End do not reopen chat registration" );
+	Check( CanRunCallback( true, true ), "an active plugin honors an enabled chat ConVar" );
+	Check( !CanRunCallback( true, false ), "a live ConVar disable stops an already registered callback" );
+	Check( !CanRunCallback( false, true ), "End keeps a residual callback inactive even when the ConVar remains true" );
 
 	std::cout << "chat listener lifecycle checks passed\n";
 	return 0;

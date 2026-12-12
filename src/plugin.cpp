@@ -361,6 +361,27 @@ void RefreshModuleStates( bool includeDiagnostics ) noexcept {
 	}
 }
 
+bool ShutdownPlugin() noexcept {
+	g_lifecycleActive = false;
+	g_chat.enabled = false;
+	g_hostage.enabled = false;
+	g_spawnCapacity.enabled = false;
+	g_spectatorCompat.enabled = false;
+
+	// Each owner must attempt release even if an earlier one needs a retry.
+	bool clean = imomoe::server_fixes::hostage::Shutdown();
+	clean = imomoe::server_fixes::spawn_capacity::Shutdown() && clean;
+	clean = imomoe::server_fixes::spectator_compat::Shutdown() && clean;
+	clean = imomoe::server_fixes::game_ban_fix::Shutdown() && clean;
+	clean = maps::Shutdown() && clean;
+	clean = native_faults::Shutdown() && clean;
+	clean = guards::Shutdown() && clean;
+	clean = imomoe::server_fixes::runtime_lifecycle::Shutdown() && clean;
+	clean = UnregisterChatListener() && clean;
+	clean = UnregisterStatusCommand() && clean;
+	return clean;
+}
+
 class ServerFixesPlugin final : public plg::Plugin {
 public:
 	plg::PluginResult OnPluginStart() override {
@@ -422,33 +443,19 @@ public:
 
 			if ( g_chat.enabled ) {
 				if ( !RegisterChatListener() ) {
-					g_lifecycleActive = false;
-					g_chat.enabled = false;
-					const bool chatClean = UnregisterChatListener();
-					if ( !chatClean ) {
-						return plg::PluginResult{ "ServerFixes startup failed; chat listener cleanup could not be verified" };
-					}
-					return plg::PluginResult{ "ServerFixes could not register the chat admission listener" };
+					return plg::PluginResult{ ShutdownPlugin()
+						? "ServerFixes could not register the chat admission listener"
+						: "ServerFixes chat listener registration failed; cleanup could not be verified" };
 				}
 			} else {
-				g_chat.available = __s2sdk_AddCommandListener != nullptr &&
-					__s2sdk_RemoveCommandListener != nullptr;
-				g_chat.reason = g_chat.available ? "disabled" : "command listener import unavailable";
+				g_chat.available = true;
+				g_chat.reason = "disabled";
 			}
 
 			if ( !RegisterStatusCommand() ) {
-				g_lifecycleActive = false;
-				g_chat.enabled = false;
-				const bool hostageClean = imomoe::server_fixes::hostage::Shutdown();
-				const bool spawnClean = imomoe::server_fixes::spawn_capacity::Shutdown();
-				const bool spectatorClean = imomoe::server_fixes::spectator_compat::Shutdown();
-				const bool lifecycleClean = imomoe::server_fixes::runtime_lifecycle::Shutdown();
-				const bool chatClean = UnregisterChatListener();
-				const bool statusClean = UnregisterStatusCommand();
-				if ( !hostageClean || !spawnClean || !spectatorClean || !lifecycleClean || !chatClean || !statusClean ) {
-					return plg::PluginResult{ "ServerFixes status registration failed; callback cleanup could not be verified" };
-				}
-				return plg::PluginResult{ "ServerFixes could not register sf_status" };
+				return plg::PluginResult{ ShutdownPlugin()
+					? "ServerFixes could not register sf_status"
+					: "ServerFixes status registration failed; callback cleanup could not be verified" };
 			}
 			guards::Init();
 			native_faults::Init();
@@ -466,40 +473,15 @@ public:
 			RefreshModuleStates();
 			return {};
 		} catch ( ... ) {
-			g_lifecycleActive = false;
-			g_chat.enabled = false;
-			g_hostage.enabled = false;
-			g_spawnCapacity.enabled = false;
-			(void)imomoe::server_fixes::hostage::Shutdown();
-			(void)imomoe::server_fixes::spawn_capacity::Shutdown();
-			(void)imomoe::server_fixes::spectator_compat::Shutdown();
-			(void)imomoe::server_fixes::game_ban_fix::Shutdown();
-			(void)native_faults::Shutdown();
-			(void)maps::Shutdown();
-			(void)guards::Shutdown();
-			(void)imomoe::server_fixes::runtime_lifecycle::Shutdown();
-			(void)UnregisterChatListener();
-			(void)UnregisterStatusCommand();
-			return plg::PluginResult{ "ServerFixes startup threw" };
+			return plg::PluginResult{ ShutdownPlugin()
+				? "ServerFixes startup threw"
+				: "ServerFixes startup threw; cleanup could not be verified" };
 		}
 	}
 
 	plg::PluginResult OnPluginUpdate( std::chrono::milliseconds ) override {
 		if ( !g_lifecycleActive ) {
-			(void)imomoe::server_fixes::hostage::Shutdown();
-			(void)imomoe::server_fixes::spawn_capacity::Shutdown();
-			(void)imomoe::server_fixes::spectator_compat::Shutdown();
-			(void)imomoe::server_fixes::game_ban_fix::Shutdown();
-			(void)native_faults::Shutdown();
-			(void)maps::Shutdown();
-			(void)guards::Shutdown();
-			(void)imomoe::server_fixes::runtime_lifecycle::Shutdown();
-			if ( g_chatListenerRegistered ) {
-				(void)UnregisterChatListener();
-			}
-			if ( g_statusCommandRegistered ) {
-				(void)UnregisterStatusCommand();
-			}
+			(void)ShutdownPlugin();
 			return {};
 		}
 		RefreshModuleStates();
@@ -507,40 +489,10 @@ public:
 	}
 
 	plg::PluginResult OnPluginEnd() override {
-		g_lifecycleActive = false;
-		try {
-			g_chat.enabled = false;
-			g_hostage.enabled = false;
-			g_spawnCapacity.enabled = false;
-			g_spectatorCompat.enabled = false;
-			const bool hostageClean = imomoe::server_fixes::hostage::Shutdown();
-			const bool spawnClean = imomoe::server_fixes::spawn_capacity::Shutdown();
-			const bool spectatorClean = imomoe::server_fixes::spectator_compat::Shutdown();
-			const bool gameBanClean = imomoe::server_fixes::game_ban_fix::Shutdown();
-			const bool mapsClean = maps::Shutdown();
-			const bool nativeClean = native_faults::Shutdown() && mapsClean;
-			const bool guardsClean = guards::Shutdown();
-			const bool lifecycleClean = imomoe::server_fixes::runtime_lifecycle::Shutdown();
-			const bool chatClean = UnregisterChatListener();
-			const bool statusClean = UnregisterStatusCommand();
-			if ( !hostageClean || !spawnClean || !spectatorClean || !gameBanClean || !nativeClean || !guardsClean ||
-				!lifecycleClean || !chatClean || !statusClean ) {
-				return plg::PluginResult{ "ServerFixes callbacks or owned changes could not be removed" };
-			}
-			return {};
-		} catch ( ... ) {
-			(void)imomoe::server_fixes::hostage::Shutdown();
-			(void)imomoe::server_fixes::spawn_capacity::Shutdown();
-			(void)imomoe::server_fixes::spectator_compat::Shutdown();
-			(void)imomoe::server_fixes::game_ban_fix::Shutdown();
-			(void)native_faults::Shutdown();
-			(void)maps::Shutdown();
-			(void)guards::Shutdown();
-			(void)imomoe::server_fixes::runtime_lifecycle::Shutdown();
-			(void)UnregisterChatListener();
-			(void)UnregisterStatusCommand();
-			return plg::PluginResult{ "ServerFixes cleanup threw" };
+		if ( !ShutdownPlugin() ) {
+			return plg::PluginResult{ "ServerFixes callbacks or owned changes could not be removed" };
 		}
+		return {};
 	}
 };
 

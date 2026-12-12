@@ -29,7 +29,7 @@
       "name": "GetOwnedFixes",
       "funcName": "GetOwnedFixes",
       "group": "Capabilities",
-      "description": "Read-only ownership mask for FunRounds compatibility: bit 0 chat_admission; bit 1 hostage_compat. Spawn capacity and spectator compatibility are independent capabilities. The mask is independent of enablement and runtime availability.",
+      "description": "Returns 1 (bit 0: chat_admission) regardless of enablement or runtime availability. When using FunRounds, upgrade it to a chat-only bridge before or alongside ServerFixes.",
       "paramTypes": [],
       "retType": {
         "type": "uint32"

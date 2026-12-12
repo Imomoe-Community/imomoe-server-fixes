@@ -110,10 +110,8 @@ jobs:
           cmake --build --preset policy --parallel 2
           ctest --preset policy --output-on-failure
 
-      - name: Run Python configuration migration and tooling tests
-        run: |
-          python -m unittest discover -s tests -p "test_*.py"
-          python -m unittest discover -s tools/tests -p "test_*.py"
+      - name: Run paired build tool tests
+        run: python -m unittest discover -s tools/tests -p "test_*.py"
 
       - name: Checkout pinned official S2SDK v3.5.1
         shell: pwsh

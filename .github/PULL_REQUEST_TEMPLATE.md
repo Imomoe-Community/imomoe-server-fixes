@@ -13,5 +13,5 @@
 ## Verification / 测试验证
 
 - [ ] `cmake --preset policy && cmake --build --preset policy && ctest --preset policy` passed
-- [ ] `python -m unittest discover -s tests -p "test_*.py"` passed
+- [ ] `python -m unittest discover -s tools/tests -p "test_*.py"` passed
 - [ ] Paired SDK plugin build & callback tests passed (if runtime / native / gamedata code changed)

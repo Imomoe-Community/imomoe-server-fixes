@@ -34,7 +34,7 @@ build-specific native guards together.
 
 ## Verification and review
 
-Use the policy preset and Python tests (`tests/` and `tools/tests/`) documented
+Use the policy preset and Python build tool tests (`tools/tests/`) documented
 in README.md for SDK-independent or build-script changes. Runtime callback or
 native changes also require the matching production build and affected callback
 tests. New native boundaries pass minimal-plugin checks on Windows and Linux

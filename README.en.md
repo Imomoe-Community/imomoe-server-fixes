@@ -20,7 +20,7 @@
 
 **imomoe_server_fixes** is an independent native C++ [Plugify](https://github.com/untrustedmodders/plugify) plugin for Counter-Strike 2 dedicated servers. It resolves low-level engine defects, crash exploits, early chat admission, hostage rescue compatibility, spawn capacity auto-expansion, and spectator slot synchronization.
 
-The plugin has zero runtime dependency on `FunRounds` or `funrounds_native`. It runs standalone as a server maintenance suite, and cooperates with bridge-aware `FunRounds` builds (`GetOwnedFixes()`) and optional `imomoe_admin` (`>= 0.1.0`, noclip ownership).
+ServerFixes runs without `FunRounds` or `funrounds_native`. If you use FunRounds, follow the [upgrade instructions](#upgrading-with-funrounds). Optional `imomoe_admin` (`>= 0.1.0`) integration preserves admin-owned noclip.
 
 ---
 
@@ -59,7 +59,7 @@ See [Native Faults Documentation](docs/NATIVE_FAULTS.md#english) for full root-c
 - **On-Disk Binary Verification (`ServerCodeUnmodified`)**: Verifies disk image instruction bytes (`server.dll`/`engine2.dll` or `.so`) before detouring. Automatically aborts on external hooks (e.g. CS2Fixes) and reports in `sf_status` to prevent double-hook crashes.
 - **Owned Code Patches (`OwnedCodePatch`)**: Hostage pickup and Hammer ID share patch and page-protection handling; only bytes still owned by this plugin are restored on disable or unload.
 - **Multi-Image Resolution (`LocateServerImage` / `LocateEngineImage`)**: Resolves both server and `engine2` libraries with memory boundary verification.
-- **FunRounds Ownership Bridge**: Exports `GetOwnedFixes()` returning fixed capability mask `3` (bit 0: `chat_admission`, bit 1: `hostage_compat`).
+- **FunRounds Chat Admission**: `GetOwnedFixes()` always returns `1` (bit 0: `chat_admission`), regardless of enablement or availability. ServerFixes alone provides hostage compatibility.
 
 </details>
 
@@ -73,6 +73,12 @@ See [Native Faults Documentation](docs/NATIVE_FAULTS.md#english) for full root-c
 - **Plugify Host**: `>= 3.1.0`
 - **S2SDK**: Requires S2SDK `>= 3.4.3`; the [paired build uses official 3.5.1](docs/DEPENDENCIES.md).
 - **PolyHook**: Minimum `>= 2.5.9`; Windows and Linux were validated with the official [`2.5.9`](https://github.com/untrustedmodders/plugify-plugin-polyhook/releases/tag/v2.5.9) release.
+
+#### Upgrading with FunRounds
+
+FunRounds v0.8.3 still relies on the former hostage ownership bit. Upgrade FunRounds to a version that checks only chat admission before or alongside ServerFixes. Remove `hostage_rescue_compat` from the main FunRounds JSONC even when set to `false`.
+
+If ServerFixes is already installed, keep its `sf_hostage_compat` setting. Only when installing ServerFixes for the first time and migrating from legacy FunRounds TOML, set `sf_hostage_compat 1` if `hostage_rescue_compat` is `true`, or `sf_hostage_compat 0` if it is `false` or missing. Check `sf_status` after restarting. The [v0.2.1 source](https://github.com/Imomoe-Community/imomoe-server-fixes/blob/v0.2.1/tools/migrate_config.py) includes the old tool.
 
 #### Deployment Structure
 
@@ -126,33 +132,19 @@ See the [configuration template](configs/imomoe_server_fixes.cfg) for defaults a
 
 A limit of `0` disables that rate guard. Excess messages are dropped without disconnecting the client. See [Native Fault Fixes](docs/NATIVE_FAULTS.md#english) for map maintenance and movement settings.
 
-<details>
-<summary><b>Configuration Migration</b></summary>
-
-Migrate legacy FunRounds TOML settings (`hostage_rescue_compat`) to `.cfg`:
-
-```powershell
-python tools/migrate_config.py <path-to-funrounds.toml> --output hostage-setting.cfg
-```
-
-Transfer the generated setting to the new CFG without replacing its other contents.
-
-</details>
-
 ---
 
 ### Building & Testing
 
 #### 1. Policy & Unit Tests (No SDK Runtime Required)
 
-Tests 8 independent policy suites (`chat_policy`, `chat_listener`, `hostage_policy`, `spawn_capacity_policy`, `spectator_compat_policy`, `compat_guard_policy`, `map_maintenance_policy`, `ramp_policy`) and Python migration/build tools:
+Tests 8 independent policy suites (`chat_policy`, `chat_listener`, `hostage_policy`, `spawn_capacity_policy`, `spectator_compat_policy`, `compat_guard_policy`, `map_maintenance_policy`, `ramp_policy`) and the Python build tool:
 
 ```sh
 cmake --preset policy
 cmake --build --preset policy --parallel
 ctest --preset policy
 
-python -m unittest discover -s tests -p "test_*.py"
 python -m unittest discover -s tools/tests -p "test_*.py"
 ```
 

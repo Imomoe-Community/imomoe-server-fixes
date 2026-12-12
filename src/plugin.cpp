@@ -29,7 +29,6 @@
 namespace {
 
 constexpr std::uint32_t kOwnsChatAdmission = 1u << 0;
-constexpr std::uint32_t kOwnsHostageCompatibility = 1u << 1;
 constexpr const char* kChatConVar = "sf_chat_admission";
 constexpr const char* kHostageConVar = "sf_hostage_compat";
 constexpr const char* kSpawnCapacityConVar = "sf_spawn_capacity";
@@ -503,5 +502,5 @@ ServerFixesPlugin g_plugin;
 PLUGIFY_PLUGIN( PLUGIN_API, &g_plugin )
 
 extern "C" PLUGIN_API std::uint32_t GetOwnedFixes() {
-	return kOwnsChatAdmission | kOwnsHostageCompatibility;
+	return kOwnsChatAdmission;
 }

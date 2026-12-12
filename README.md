@@ -22,8 +22,8 @@
 **imomoe_server_fixes** 是面向 Counter-Strike 2 (CS2) 专用服务端的独立原生 C++ [Plugify](https://github.com/untrustedmodders/plugify) 插件。它专注于解决服务端层面的底层引擎缺陷、高危崩溃漏洞、聊天准入拦截、人质救援兼容、阵营出生点扩容以及旁观者容量同步等核心运行问题。
 <sub><sup>**imomoe_server_fixes** is an independent native C++ [Plugify](https://github.com/untrustedmodders/plugify) plugin for Counter-Strike 2 dedicated servers. It focuses on resolving low-level engine defects, crash exploits, early chat admission, hostage rescue compatibility, spawn capacity auto-expansion, and spectator slot synchronization.</sup></sub>
 
-本插件不依赖 `FunRounds` 或 `funrounds_native`，既可作为纯粹的服务端基础修复插件独立部署，也可以通过导出的所有权桥接接口与 `FunRounds` 协同运行。
-<sub><sup>The plugin has zero runtime dependency on `FunRounds` or `funrounds_native`. It can run independently as an essential server maintenance suite, or cooperate seamlessly with bridge-aware `FunRounds` installations via exported capability interfaces.</sup></sub>
+本插件可独立部署，不依赖 `FunRounds` 或 `funrounds_native`。与 FunRounds 共用时，请遵循下方的[升级顺序](#与-funrounds-一起升级--upgrading-with-funrounds)。
+<sub><sup>ServerFixes runs without `FunRounds` or `funrounds_native`. If you use both plugins, follow the [FunRounds upgrade instructions](README.en.md#upgrading-with-funrounds).</sup></sub>
 
 ---
 
@@ -63,7 +63,7 @@
 - **二进制完整性与防冲突门禁 (`ServerCodeUnmodified`)**：挂载任何 PolyHook Detour 前直接校验磁盘文件（`server.dll`/`engine2.dll` 或 `.so`）指令字节。若目标区间存在未知篡改或已存在其他外部 Detour（如 CS2Fixes），插件安全放弃下钩（Fail-Closed）并在 `sf_status` 报告，杜绝双重 Hook 崩溃。<br><sub><sup>Verifies disk image instruction bytes before detouring. Automatically aborts on external hooks (e.g. CS2Fixes) to prevent double-hook crashes.</sup></sub>
 - **内存补丁所有权 (`OwnedCodePatch`)**：T 阵营背人质与 Hammer ID 共用补丁写入和页保护处理。停用或卸载时只还原仍由本插件持有的字节。<br><sub><sup>Hostage pickup and Hammer ID share patch and page-protection handling. Only bytes still owned by this plugin are restored on disable or unload.</sup></sub>
 - **跨模块多映像定位 (`LocateServerImage` / `LocateEngineImage`)**：支持安全定位游戏服务端主库与引擎底层库，提供页面只读与可执行边界检查，执行跨库消息限流与换图监听。<br><sub><sup>Resolves both server and engine2 libraries with memory boundary verification.</sup></sub>
-- **FunRounds 所有权桥接**：导出 `GetOwnedFixes()` 固定返回位掩码 `3`（bit 0 对应 `chat_admission`，bit 1 对应 `hostage_compat`），与上层玩法插件解耦互通。<br><sub><sup>Exports fixed capability mask `3` so FunRounds delegates chat and hostage modules cleanly.</sup></sub>
+- **FunRounds 聊天准入**：`GetOwnedFixes()` 固定返回 `1`（位 0：`chat_admission`），不随开关或运行状态变化。人质修复由 ServerFixes 独立提供。<br><sub><sup>`GetOwnedFixes()` always returns `1` (bit 0: `chat_admission`), regardless of enablement or availability. ServerFixes alone provides hostage compatibility.</sup></sub>
 
 </details>
 
@@ -77,6 +77,12 @@
 - **Plugify 框架 / Plugify Host**：`>= 3.1.0`
 - **基础 SDK 依赖 / S2SDK**：要求 S2SDK `>= 3.4.3`；[配对构建使用官方 3.5.1](docs/DEPENDENCIES.md)。<br><sub><sup>Requires S2SDK `>= 3.4.3`; the [paired build uses official 3.5.1](docs/DEPENDENCIES.md).</sup></sub>
 - **底层 Hook 插件 / PolyHook**：最低 `>= 2.5.9`，双端配对验证使用官方 [`2.5.9`](https://github.com/untrustedmodders/plugify-plugin-polyhook/releases/tag/v2.5.9)。<br><sub><sup>Minimum `>= 2.5.9`; Windows and Linux were validated with the official `2.5.9` release.</sup></sub>
+
+#### 与 FunRounds 一起升级 / Upgrading with FunRounds
+
+FunRounds v0.8.3 仍依赖旧的人质所有权位。请先将 FunRounds 升级到仅查询聊天准入的版本，或与 ServerFixes 同时升级。升级 FunRounds 时，从主 JSONC 删除 `hostage_rescue_compat`，即使值为 `false`。<br><sub><sup>FunRounds v0.8.3 still relies on the former hostage ownership bit. Upgrade FunRounds to a version that checks only chat admission before or alongside ServerFixes. Remove `hostage_rescue_compat` from the main FunRounds JSONC even when set to `false`.</sup></sub>
+
+已安装 ServerFixes 的服务器沿用现有的 `sf_hostage_compat` 设置。仅在首次安装并从旧版 FunRounds TOML 迁入时，按 `hostage_rescue_compat` 的值设置：`true` 对应 `sf_hostage_compat 1`，`false` 或缺失对应 `sf_hostage_compat 0`。重启后用 `sf_status` 检查。如需旧工具，可从 [v0.2.1 源码](https://github.com/Imomoe-Community/imomoe-server-fixes/blob/v0.2.1/tools/migrate_config.py) 获取。<br><sub><sup>Keep the existing ServerFixes setting. Only when installing ServerFixes for the first time and migrating from legacy FunRounds TOML, use `sf_hostage_compat 1` for `true` and `0` for `false` or a missing key. Check `sf_status` after restarting. The [v0.2.1 source](https://github.com/Imomoe-Community/imomoe-server-fixes/blob/v0.2.1/tools/migrate_config.py) includes the old tool.</sup></sub>
 
 #### 部署结构 / Deployment Structure
 
@@ -131,20 +137,6 @@ game/csgo/
 
 限额为 `0` 时关闭对应限流；超过限额的消息会丢弃，不会踢出客户端。地图维护与移动选项见 [原生修复说明](docs/NATIVE_FAULTS.md)。<br><sub><sup>A limit of `0` disables that rate guard. Excess messages are dropped without disconnecting the client. See [Native Fault Fixes](docs/NATIVE_FAULTS.md) for map maintenance and movement settings.</sup></sub>
 
-<details>
-<summary><b>配置迁移说明 / Configuration Migration</b></summary>
-
-若此前在 `FunRounds` 的 TOML 配置文件中使用过 `hostage_rescue_compat`，可使用内置迁移工具生成对应的 `.cfg`：
-<sub><sup>Migrate legacy FunRounds TOML settings to `.cfg`:</sup></sub>
-
-```powershell
-python tools/migrate_config.py <path-to-funrounds.toml> --output hostage-setting.cfg
-```
-
-将生成的设置写入新路径的配置文件，保留其中其他内容。<br><sub><sup>Transfer the generated setting to the new CFG without replacing its other contents.</sup></sub>
-
-</details>
-
 ---
 
 ### 构建与验证 / Building & Testing
@@ -160,8 +152,7 @@ cmake --preset policy
 cmake --build --preset policy --parallel
 ctest --preset policy
 
-# 运行 Python 配置迁移与构建测试
-python -m unittest discover -s tests -p "test_*.py"
+# 运行配对构建工具测试
 python -m unittest discover -s tools/tests -p "test_*.py"
 ```
 

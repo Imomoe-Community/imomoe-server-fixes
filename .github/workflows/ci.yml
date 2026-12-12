@@ -1,4 +1,4 @@
-name: Policy and migration checks
+name: Policy and build tool checks
 
 on:
   push:
@@ -32,7 +32,5 @@ jobs:
         run: cmake --build --preset policy --parallel 2
       - name: Run policy tests
         run: ctest --preset policy
-      - name: Run configuration migration tests
-        run: python -m unittest discover -s tests -p "test_*.py"
       - name: Run paired build tool tests
         run: python -m unittest discover -s tools/tests -p "test_*.py"

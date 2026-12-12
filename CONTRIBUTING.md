@@ -22,15 +22,15 @@ Thank you for contributing to **Imomoe Server Fixes**! Please review the guideli
 
 ## 2. 本地测试（无需 SDK）/ Quick Local Checks (No SDK Required)
 
-纯策略逻辑（`src/*_policy.hpp`、`src/chat_listener.hpp`、`src/spawn_capacity_storage.hpp`）与配置迁移脚本不依赖 Source 2 SDK，可直接通过 CMake Preset 和 Python `unittest` 运行验证：
+纯策略逻辑（`src/*_policy.hpp`、`src/chat_listener.hpp`、`src/spawn_capacity_storage.hpp`）与配对构建工具的测试不依赖 Source 2 SDK，可直接通过 CMake Preset 和 Python `unittest` 运行验证：
 
-Policy headers and the configuration migration tool do not require the Source 2 SDK and can be tested directly:
+You can test the policy headers and paired build tool without the Source 2 SDK:
 
 ```sh
 cmake --preset policy
 cmake --build --preset policy --parallel 2
 ctest --preset policy
-python -m unittest discover -s tests -p "test_*.py"
+python -m unittest discover -s tools/tests -p "test_*.py"
 ```
 
 > **提示 / Tip**：个人的本地生成器或 SDK 路径请写入 `CMakeUserPresets.json`（已在 `.gitignore` 中忽略），不要提交到仓库。

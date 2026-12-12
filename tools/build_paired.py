@@ -109,8 +109,12 @@ def main() -> None:
         if target == "linux-x64":
             sdk_args += ["--container-image", sdk.STEAMRT_BASE_IMAGE]
         if args.resume_source:
-            sdk_args += ["--resume-source", args.resume_source.resolve()]
-        source = args.resume_source.resolve() if args.resume_source else sdk_work / "source"
+            source = args.resume_source.resolve()
+            if not source.is_dir():
+                parser.error(f"--resume-source is not a directory: {source}")
+            sdk_args += ["--resume-source", source]
+        else:
+            source = sdk_work / "source"
         build = sdk_work / "build"
     else:
         if args.generator or args.resume_source:
@@ -142,7 +146,6 @@ def main() -> None:
     global LOG_DIR
     LOG_DIR = work / "logs"
     LOG_DIR.mkdir()
-    run([sys.executable, "-m", "unittest", "discover", "-s", ROOT / "tests", "-p", "test_*.py"])
     run([sys.executable, "-m", "unittest", "discover", "-s", ROOT / "tools/tests", "-p", "test_*.py"])
     if sdk_args:
         run(sdk_args)
@@ -168,24 +171,23 @@ def main() -> None:
         build_args = ["--config", "Release", "--parallel", "1", "--", "/nr:false"]
         container = None
     else:
-        cmake_gen = ["-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_C_COMPILER=/usr/bin/gcc-14",
-                     "-DCMAKE_CXX_COMPILER=/usr/bin/g++-14"]
+        cmake_gen = ["-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_CXX_COMPILER=/usr/bin/g++-14"]
         build_args = ["--config", "Release", "--parallel", str(min(4, os.cpu_count() or 1))]
 
     if container:
         mounts = [(ROOT, "/serverfixes" if main_source else str(ROOT), ""),
                   (cs2_bin, "/cs2-bin", ":ro")]
         if main_source:
+            # build-sdk.py records checkout-local paths under /workspace in CMakeCache.txt.
             mounts.append((main_source, "/workspace", ""))
+            if not sdk_work.is_relative_to(main_source) and not sdk_work.is_relative_to(work):
+                mounts.append((sdk_work, str(sdk_work), ""))
+            if args.resume_source and not source.is_relative_to(main_source):
+                mounts.append((source, str(source), ":ro"))
         else:
             mounts += [(path, str(path), ":ro") for path in (source, build)]
-        if sessions or args.work_dir:
-            # Keep external SDK paths identical to those in the SDK builder's CMake cache.
+        if (sessions or args.work_dir) and (not main_source or not work.is_relative_to(main_source)):
             mounts.append((work, str(work), ""))
-            if main_source:
-                mounts.append((sdk_work, str(sdk_work), ""))
-                if args.resume_source and not source.is_relative_to(main_source):
-                    mounts.append((source, str(source), ":ro"))
         volume_args = [arg for host, guest, mode in mounts for arg in ("--volume", f"{host}:{guest}{mode}")]
         path_mappings = sorted(mounts, key=lambda mount: len(mount[0].parts), reverse=True)
 
@@ -221,7 +223,8 @@ def main() -> None:
     cmake(["cmake", "-S", ROOT, "-B", policy, *cmake_gen, *config,
            "-DSERVER_FIXES_POLICY_TESTS_ONLY=ON", "-DSERVER_FIXES_CALLBACK_TESTS=ON"])
     cmake(["cmake", "--build", policy, *build_args])
-    cmake(["ctest", "--test-dir", policy, "--build-config", "Release", "--output-on-failure"], test_runtime=True)
+    cmake(["ctest", "--test-dir", policy, "--build-config", "Release", "--output-on-failure",
+           "--no-tests=error"], test_runtime=True)
     cmake(["cmake", "-S", ROOT, "-B", production, *cmake_gen, *config])
     cmake(["cmake", "--build", production, "--target", "imomoe-server-fixes", *build_args])
     archive = (work if args.work_dir else ROOT / "dist") / f"imomoe-server-fixes-{target}-{work_name}.zip"

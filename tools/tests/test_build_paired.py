@@ -1,3 +1,4 @@
+import io
 import json
 import os
 from pathlib import Path
@@ -40,14 +41,22 @@ class PairedBuildSourceTests(unittest.TestCase):
             for path in ("LICENSE", "imomoe_server_fixes.pplugin", "gamedata/imomoe_server_fixes.jsonc"):
                 (repo / path).write_text(f"plugin {path}", encoding="utf-8")
             work = root / "explicit" / "smoke"
+            checked_policy = False
 
             def run(command):
+                nonlocal checked_policy
                 if command[:2] == ["cmake", "-S"]:
                     self.assertEqual(command[5:9], ["-G", "Visual Studio 18 2026", "-A", "x64"])
                     self.assertIn(f"-DSERVER_FIXES_SOURCE_SDK_PUBLIC_INCLUDE_DIR={source / 'external/sourcesdk/public'}", command)
                     self.assertIn(f"-DSERVER_FIXES_SOURCE_SDK_BUILD_DIR={build}", command)
                     expected = "policy" if "-DSERVER_FIXES_CALLBACK_TESTS=ON" in command else "production"
                     self.assertEqual(command[3:5], ["-B", work / expected])
+                    if expected == "production":
+                        self.assertTrue(checked_policy, "run paired Release CTest before configuring the package")
+                elif command[0] == "ctest":
+                    self.assertEqual(command[1:5], ["--test-dir", work / "policy", "--build-config", "Release"])
+                    self.assertIn("--no-tests=error", command)
+                    checked_policy = True
                 elif command[:3] == ["cmake", "--build", work / "production"]:
                     binary = work / "production/bin/imomoe-server-fixes.dll"
                     binary.parent.mkdir(parents=True)
@@ -55,7 +64,7 @@ class PairedBuildSourceTests(unittest.TestCase):
 
             argv = [str(SCRIPT), "--sdk-source", str(source), "--sdk-build", str(build),
                     "--cs2-bin", str(game_bin), "--work-dir", str(work)]
-            with (patch.dict(os.environ, clear=True),
+            with (patch.object(os, "environ", {}),
                   patch.object(MODULE.sys, "argv", argv),
                   patch.object(MODULE.sys, "platform", "win32"),
                   patch.object(MODULE, "ROOT", repo),
@@ -139,7 +148,7 @@ class PairedBuildSourceTests(unittest.TestCase):
                     if command[0] == "cmake":
                         raise ReachedConfigure
 
-                with (patch.dict(os.environ, env, clear=True),
+                with (patch.object(os, "environ", env),
                       patch.object(MODULE.sys, "argv", argv),
                       patch.object(MODULE.sys, "platform", "win32"),
                       patch.object(MODULE, "ROOT", repo),
@@ -165,14 +174,13 @@ class PairedBuildSourceTests(unittest.TestCase):
                     self.assertFalse((repo / ".work/serverfixes-test").exists())
                     self.assertFalse((main / ".work/serverfixes-sdk-test").exists())
 
-    def test_linux_container_maps_shared_work_and_resumed_sdk_inputs(self):
+    def test_linux_container_preserves_sdk_cache_paths(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
             repo, main, game_bin = (root / name for name in ("repo", "funrounds", "game-bin"))
             shared = repo / "shared"
             work, sdk_work, source = (shared / "sessions" / name for name in
                                       ("serverfixes-test", "serverfixes-sdk-test", "resumed-source"))
-            source.mkdir(parents=True)
             (main / "runtime").mkdir(parents=True)
             (main / "runtime/s2sdk.json").touch()
             game_bin.mkdir()
@@ -180,12 +188,16 @@ class PairedBuildSourceTests(unittest.TestCase):
             generator = shared / "tools/plugify-gen-v1.2.15/plugify-gen"
             generator.parent.mkdir(parents=True)
             generator.touch()
-            argv = [str(SCRIPT), "--funrounds-source", str(main), "--cs2-bin", str(game_bin),
-                    "--work-name", "test", "--resume-source", str(source)]
+            argv = [str(SCRIPT), "--funrounds-source", str(main), "--cs2-bin", str(game_bin)]
             sdk = SimpleNamespace(host_name=lambda: "linux-x64", STEAMRT_BASE_IMAGE="steamrt-base")
             image_id = "sha256:" + "a" * 64
             calls = []
             generated_include = "generated-s2sdk/external/plugify/include"
+
+            def configure(*options):
+                with patch.object(MODULE.sys, "argv", [*argv, *options]), self.assertRaises(ReachedConfigure):
+                    MODULE.main()
+                return calls[-2:]
 
             def run(command):
                 calls.append(command)
@@ -197,8 +209,7 @@ class PairedBuildSourceTests(unittest.TestCase):
                 if command[0] == "docker":
                     raise ReachedConfigure
 
-            with (patch.dict(os.environ, IMOMOE_WORK_ROOT=str(shared)),
-                  patch.object(MODULE.sys, "argv", argv),
+            with (patch.object(os, "environ", {"IMOMOE_WORK_ROOT": str(shared)}),
                   patch.object(MODULE.sys, "platform", "linux"),
                   patch.object(os, "getuid", return_value=1000, create=True),
                   patch.object(os, "getgid", return_value=1000, create=True),
@@ -206,14 +217,23 @@ class PairedBuildSourceTests(unittest.TestCase):
                   patch.object(MODULE, "GENERATED_INCLUDE", repo / generated_include),
                   patch.object(MODULE, "LOG_DIR", None),
                   patch.object(MODULE, "load_sdk", return_value=sdk),
-                  patch.object(MODULE, "run", run),
-                  self.assertRaises(ReachedConfigure)):
-                MODULE.main()
+                  patch.object(MODULE, "run", run)):
+                resume = ["--work-name", "test", "--resume-source", str(source)]
+                with (patch.object(MODULE.sys, "argv", [*argv, *resume]),
+                      patch.object(MODULE.sys, "stderr", io.StringIO()) as error,
+                      self.assertRaises(SystemExit)):
+                    MODULE.main()
+                self.assertIn(str(source), error.getvalue())
+                self.assertFalse(work.exists())
+                source.mkdir(parents=True)
+                sdk_command, docker = configure(*resume)
+                local = configure("--work-dir", str(main / ".work/custom-output"))
+                os.environ["IMOMOE_WORK_ROOT"] = ""
+                external = configure("--work-dir", str(root / "output"), "--generator", str(generator))
 
-            self.assertEqual(calls[-2], [MODULE.sys.executable, main / "scripts/build-sdk.py",
-                                         "--generator", generator, "--work-dir", sdk_work,
-                                         "--container-image", "steamrt-base", "--resume-source", source])
-            docker = calls[-1]
+            self.assertEqual(sdk_command, [MODULE.sys.executable, main / "scripts/build-sdk.py",
+                                           "--generator", generator, "--work-dir", sdk_work,
+                                           "--container-image", "steamrt-base", "--resume-source", source])
             volumes = [docker[index + 1] for index, item in enumerate(docker) if item == "--volume"]
             self.assertIn(f"{work}:{work}", volumes)
             self.assertIn(f"{sdk_work}:{sdk_work}", volumes)
@@ -224,6 +244,13 @@ class PairedBuildSourceTests(unittest.TestCase):
             cmake = docker.index("cmake")
             self.assertEqual(docker[cmake - 1], image_id)
             self.assertEqual(docker[cmake + 1:cmake + 5], ["-S", "/serverfixes", "-B", str(work / "policy")])
+
+            for command, docker in (local, external):
+                sdk_dir = command[command.index("--work-dir") + 1]
+                sdk_root = "/workspace/" + sdk_dir.relative_to(main).as_posix()
+                self.assertIn(f"{main}:/workspace", docker)
+                self.assertIn(f"-DSERVER_FIXES_SOURCE_SDK_PUBLIC_INCLUDE_DIR={sdk_root}/source/external/sourcesdk/public", docker)
+                self.assertIn(f"-DSERVER_FIXES_SOURCE_SDK_BUILD_DIR={sdk_root}/build", docker)
 
 
 if __name__ == "__main__":

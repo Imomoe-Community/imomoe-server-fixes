@@ -8,6 +8,16 @@
 /CMakeUserPresets.json
 /compile_commands.json
 
+# Local server state and diagnostics
+/local/
+.env
+.env.*
+!.env.example
+*.log
+*.dmp
+*.mdmp
+*.core
+
 # Python bytecode and local IDE state.
 __pycache__/
 *.py[cod]

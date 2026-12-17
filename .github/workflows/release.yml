@@ -157,13 +157,19 @@ jobs:
           cmake --build $s2sdkBuild --target sourcesdk --config Release --parallel 1 -- /nr:false
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+          $tier0Dir = Join-Path $PWD '.work/tier0-named'
+          $tier0Lib = Join-Path $tier0Dir 'tier0-named.lib'
+          python -c "from pathlib import Path; import sys; sys.path.insert(0, 'tools'); import build_paired; p = build_paired.prepare_named_tier0_implib(Path(sys.argv[1]), Path(sys.argv[2])); assert p and p.is_file()" "$s2sdkSrc/external/sourcesdk" "$tier0Dir"
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $tier0Lib)) { throw "Failed to build named tier0.lib at $tier0Lib" }
+
           cmake -S . -B $prodBuild -G $vsGen -A x64 `
             "-DSERVER_FIXES_PLUGIFY_INCLUDE_DIR=$s2sdkSrc/external/plugify/include" `
             "-DSERVER_FIXES_S2SDK_GENERATED_INCLUDE_DIR=$PWD/generated-s2sdk/external/plugify/include" `
             "-DSERVER_FIXES_SOURCE_SDK_PUBLIC_INCLUDE_DIR=$s2sdkSrc/external/sourcesdk/public" `
             "-DSERVER_FIXES_SOURCE_SDK_BUILD_DIR=$s2sdkBuild" `
             "-DSERVER_FIXES_SOURCE_SDK_LIBRARY_DIR=$s2sdkSrc/external/sourcesdk/lib/win64" `
-            "-DSERVER_FIXES_SOURCE_SDK_PROTO_INCLUDE_DIR=$s2sdkBuild/external/sourcesdk/protos"
+            "-DSERVER_FIXES_SOURCE_SDK_PROTO_INCLUDE_DIR=$s2sdkBuild/external/sourcesdk/protos" `
+            "-DSERVER_FIXES_TIER0_IMPORT_LIBRARY=$tier0Lib"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           cmake --build $prodBuild --target imomoe-server-fixes --config Release --parallel 1 -- /nr:false

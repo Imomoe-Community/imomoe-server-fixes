@@ -8,11 +8,12 @@ import json
 import os
 from datetime import datetime
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 from uuid import uuid4
 
-from package_plugin import package_plugin
+from package_plugin import assert_no_ordinal_tier0_imports, package_plugin, parse_pe_named_exports
 
 ROOT = Path(__file__).resolve().parents[1]
 GENERATED_INCLUDE = ROOT / "generated-s2sdk/external/plugify/include"
@@ -45,6 +46,47 @@ def load_sdk(main_source: Path):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def find_msvc_lib_tool() -> Path:
+    found = shutil.which("lib.exe")
+    if found:
+        return Path(found)
+    installer = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
+    vswhere = installer / "Microsoft Visual Studio/Installer/vswhere.exe"
+    if not vswhere.is_file():
+        raise RuntimeError(f"Cannot locate MSVC lib.exe without vswhere: {vswhere}")
+    install_root = subprocess.run(
+        [str(vswhere), "-latest", "-products", "*",
+         "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+         "-property", "installationPath"],
+        check=True, stdout=subprocess.PIPE, text=True,
+    ).stdout.strip()
+    candidates = sorted(
+        Path(install_root).glob("VC/Tools/MSVC/*/bin/Hostx64/x64/lib.exe"),
+        key=lambda path: tuple(int(part) if part.isdigit() else 0 for part in path.parents[3].name.split(".")),
+        reverse=True,
+    )
+    if not candidates:
+        raise RuntimeError(f"MSVC Hostx64/x64 lib.exe not found under {install_root}")
+    return candidates[0]
+
+
+def prepare_named_tier0_implib(source_sdk: Path, output_dir: Path) -> Path | None:
+    tier0_dll = source_sdk / "lib/win64/tier0.dll"
+    if not tier0_dll.is_file():
+        return None
+    exports = parse_pe_named_exports(tier0_dll)
+    if not exports or exports.get("g_pMemAlloc") != "data":
+        raise RuntimeError(f"Unexpected tier0.dll export table metadata in {tier0_dll}")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    def_path = output_dir / "tier0-named.def"
+    lib_path = output_dir / "tier0-named.lib"
+    lines = ["LIBRARY tier0.dll\n", "EXPORTS\n"]
+    lines.extend(f'    {name}{" DATA" if kind != "code" else ""}\n' for name, kind in sorted(exports.items()))
+    def_path.write_text("".join(lines), encoding="ascii")
+    run([find_msvc_lib_tool(), "/nologo", "/machine:x64", f"/def:{def_path}", f"/out:{lib_path}"])
+    return lib_path
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -164,6 +206,10 @@ def main() -> None:
         f"-DSERVER_FIXES_SOURCE_SDK_LIBRARY_DIR={source_sdk / ('lib/win64' if target == 'windows-x64' else 'lib/linuxsteamrt64')}",
         f"-DSERVER_FIXES_SOURCE_SDK_PROTO_INCLUDE_DIR={build / 'external/sourcesdk/protos'}",
     ]
+    if target == "windows-x64":
+        tier0_implib = prepare_named_tier0_implib(source_sdk, work / "tier0-named")
+        if tier0_implib is not None:
+            config.append(f"-DSERVER_FIXES_TIER0_IMPORT_LIBRARY={tier0_implib}")
     policy = work / "policy"
     production = work / "production"
     if target == "windows-x64":
@@ -227,6 +273,8 @@ def main() -> None:
            "--no-tests=error"], test_runtime=True)
     cmake(["cmake", "-S", ROOT, "-B", production, *cmake_gen, *config])
     cmake(["cmake", "--build", production, "--target", "imomoe-server-fixes", *build_args])
+    if target == "windows-x64":
+        assert_no_ordinal_tier0_imports(production / "bin/imomoe-server-fixes.dll")
     archive = (work if args.work_dir else ROOT / "dist") / f"imomoe-server-fixes-{target}-{work_name}.zip"
     package_plugin(ROOT, target, production / "bin", source, archive, stage=work / "package")
 

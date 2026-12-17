@@ -15,12 +15,12 @@
       },
       "ServerFixes::BeamWriteLocalOrigin": {
         "library": "server",
-        "win64": "40 53 48 83 EC 60 48 8B D9 48 8B 89 70 02 00 00 E8 EB B7 83 00 48 8B 43 10",
+        "win64": "40 53 48 83 EC 60 48 8B D9 48 8B 89 70 02 00 00 E8 1B B8 83 00 48 8B 43 10",
         "linuxsteamrt64": "55 48 89 E5 41 54 53 48 89 FB 48 83 EC 40 48 8B BF 28 05 00 00 E8 D6 68 9E 00"
       },
       "ServerFixes::BeamGetParent": {
         "library": "server",
-        "win64": "48 8B 81 70 02 00 00 48 8B 48 38 48 85 C9 0F 85 DC 85 82 00",
+        "win64": "48 8B 81 70 02 00 00 48 8B 48 38 48 85 C9 0F 85 CC 87 82 00",
         "linuxsteamrt64": "48 8B 87 28 05 00 00 48 8B 78 38 48 85 FF 74 08 E9 6B FB 9D 00"
       },
       "ServerFixes::FilterAcceptInput": {
@@ -30,7 +30,7 @@
       },
       "ServerFixes::PlayerEquipPrecacheLookup": {
         "library": "server",
-        "win64": "48 8D 4C 24 30 48 8B D8 FF 15 14 FC 92 00 48 85 DB 74 5F 80 3B 00 74 5A 4D 8B C6 48 8B D3 B9 01 00 00 00 E8 0A BA 71 FF",
+        "win64": "48 8D 4C 24 30 48 8B D8 FF 15 ? ? ? ? 48 85 DB 74 5F 80 3B 00 74 5A 4D 8B C6 48 8B D3 B9 01 00 00 00 E8",
         "linuxsteamrt64": "4C 89 E7 49 89 C5 E8 27 34 00 FF 4D 85 ED 74 AA 41 80 7D 00 00 74 A3 4C 89 F2 4C 89 EE BF 01 00 00 00 E8 0B 4F 4F FF"
       },
       // no-argument GC enforcement pass and a separate
@@ -81,7 +81,7 @@
       },
       "ServerFixes::PawnRescueBody": {
         "library": "server",
-        "win64": "40 53 48 83 EC 40 48 8B D9 48 8B 0D 20 AE F6 01 E8 2B 17 70 00 84 C0 0F 84 7F 01 00 00",
+        "win64": "40 53 48 83 EC 40 48 8B D9 48 8B 0D ? ? ? ? E8 ? ? ? ? 84 C0 0F 84",
         "linuxsteamrt64": "55 48 89 E5 41 57 41 56 41 55 41 54 53 48 89 FB 48 81 EC 58 01 00 00 48 8D 05 8A 1D EB 01"
       },
       // both jump attempt routines call CompleteJump after
@@ -169,7 +169,7 @@
       // reads the typed "hammerUniqueId" key and writes the entity's Hammer ID.
       "ServerFixes::HammerIdSkip": {
         "library": "server",
-        "win64": "74 5E 48 8D 05 21 7A AB 00 48 C7 44 24 20 38 A0 63 A9 45 33 C0 48 89 44",
+        "win64": "74 5E 48 8D 05 ? ? ? ? 48 C7 44 24 20 38 A0 63 A9 45 33 C0 48 89 44",
         "linuxsteamrt64": "74 5A 48 8D 05 0E D7 07 FF 31 D2 4C 89 E7 48 C7 45 A0 38 A0 63 A9 48 8D"
       },
       "ServerFixes::HostageTeamGate": {

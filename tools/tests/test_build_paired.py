@@ -2,6 +2,7 @@ import io
 import json
 import os
 from pathlib import Path
+import struct
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -251,6 +252,34 @@ class PairedBuildSourceTests(unittest.TestCase):
                 self.assertIn(f"{main}:/workspace", docker)
                 self.assertIn(f"-DSERVER_FIXES_SOURCE_SDK_PUBLIC_INCLUDE_DIR={sdk_root}/source/external/sourcesdk/public", docker)
                 self.assertIn(f"-DSERVER_FIXES_SOURCE_SDK_BUILD_DIR={sdk_root}/build", docker)
+
+    def test_windows_tier0_ordinal_import_validator(self):
+        def make_pe(thunk_value: int) -> bytes:
+            pe = bytearray(0x400)
+            pe[0:2] = b"MZ"
+            struct.pack_into("<I", pe, 0x3C, 0x80)
+            pe[0x80:0x84] = b"PE\0\0"
+            struct.pack_into("<H", pe, 0x86, 1)
+            struct.pack_into("<H", pe, 0x94, 0xF0)
+            struct.pack_into("<H", pe, 0x98, 0x20B)
+            struct.pack_into("<II", pe, 0x98 + 120, 0x1000, 0x40)
+            sec = 0x98 + 0xF0
+            struct.pack_into("<IIII", pe, sec + 8, 0x200, 0x1000, 0x200, 0x200)
+            struct.pack_into("<I", pe, sec + 36, 0x40000040)
+            struct.pack_into("<IIIII", pe, 0x200, 0x1050, 0, 0, 0x1040, 0x1050)
+            pe[0x240:0x24A] = b"tier0.dll\0"
+            struct.pack_into("<Q", pe, 0x250, thunk_value)
+            pe[0x262:0x26D] = b"g_pMemAlloc"
+            return bytes(pe)
+
+        with tempfile.TemporaryDirectory() as temp:
+            ordinal_dll = Path(temp) / "ordinal.dll"
+            named_dll = Path(temp) / "named.dll"
+            ordinal_dll.write_bytes(make_pe((1 << 63) | 7))
+            named_dll.write_bytes(make_pe(0x1060))
+            MODULE.assert_no_ordinal_tier0_imports(named_dll)
+            with self.assertRaisesRegex(ValueError, "by ordinal"):
+                MODULE.assert_no_ordinal_tier0_imports(ordinal_dll)
 
 
 if __name__ == "__main__":

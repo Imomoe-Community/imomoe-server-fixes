@@ -1,10 +1,10 @@
 {
   "$schema": "https://raw.githubusercontent.com/untrustedmodders/plugify/refs/tags/v3.1.0/schemas/plugin.schema.json",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "name": "imomoe_server_fixes",
   "description": "Independent Imomoe server fixes for chat admission, hostage compatibility, spawn capacity, spectator capacity, and stale GC bans",
   "author": "Mai Ooizumi",
-  "website": "https://github.com/Imomoe-Community/imomoe-server-fixes.git",
+  "website": "https://github.com/Imomoe-Community/imomoe-server-fixes",
   "license": "AGPL-3.0-or-later",
   "entry": "bin/imomoe-server-fixes",
   "platforms": [],

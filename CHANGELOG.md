@@ -5,6 +5,22 @@ All notable changes to this project are documented in this file.
 
 ---
 
+## [0.3.0] - 2026-12-17
+
+### 简体中文
+
+- **破坏性变更（人质所有权信号退役）**：`GetOwnedFixes()` 现固定返回 `1`（仅位 0：`chat_admission`），不再声明旧的人质所有权位，并移除旧版 `tools/migrate_config.py` 迁移脚本；与 FunRounds 并装时请先升级或同步升级到仅查询聊天准入的版本（FunRounds `>= 0.9.0`）。
+- **CS2 `2000955` 双端 Gamedata 与 Win64 按名链接 `tier0.dll`**：更新 Windows x64 与 Linux x64 的 `2000955` 特征码并对可唯一匹配的 `rel32`/RIP 偏移脱敏；Windows 配对构建、打包器与 Release 工作流统一改为离线生成按名导入库（`tier0-named.lib`）并强制零 ordinal 导入校验。
+- **Workshop 地图与生命周期加固**：支持 `workshop/<id>/<map>` 创意工坊地图的手动出生点持久化，按事件绑定细化 `spawn_capacity` 所有权跟踪，并统一启动失败与正常卸载的清理路径。
+
+### English
+
+- **Breaking change (hostage ownership signaling retired)**: `GetOwnedFixes()` now always returns `1` (bit 0: `chat_admission`) and drops the legacy hostage ownership bit; removed `tools/migrate_config.py`. When paired with FunRounds, upgrade to a chat-only FunRounds release (`>= 0.9.0`) before or alongside ServerFixes `0.3.0`.
+- **CS2 `2000955` Win64/Linux gamedata & named `tier0.dll` linking**: Updated Win64 and Linux x64 signatures for CS2 `2000955`, wildcarded rel32/RIP displacements where unique, and updated Windows paired builds, packaging, and the release workflow to link against an offline by-name `tier0-named.lib` import library with zero-ordinal PE validation.
+- **Workshop maps & lifecycle hardening**: Added Workshop map identity support for saved spawn points, tracked `spawn_capacity` ownership per event binding, and unified cleanup across startup failures and shutdown.
+
+---
+
 ## [0.2.1] - 2026-12-01
 
 ### 简体中文

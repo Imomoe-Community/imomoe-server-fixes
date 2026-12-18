@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 
 ---
 
-## [0.3.0] - 2026-12-17
+## [0.3.1] - 2026-12-18
 
 ### 简体中文
 
@@ -15,7 +15,7 @@ All notable changes to this project are documented in this file.
 
 ### English
 
-- **Breaking change (hostage ownership signaling retired)**: `GetOwnedFixes()` now always returns `1` (bit 0: `chat_admission`) and drops the legacy hostage ownership bit; removed `tools/migrate_config.py`. When paired with FunRounds, upgrade to a chat-only FunRounds release (`>= 0.9.0`) before or alongside ServerFixes `0.3.0`.
+- **Breaking change (hostage ownership signaling retired)**: `GetOwnedFixes()` now always returns `1` (bit 0: `chat_admission`) and drops the legacy hostage ownership bit; removed `tools/migrate_config.py`. When paired with FunRounds, upgrade to a chat-only FunRounds release (`>= 0.9.0`) before or alongside ServerFixes `0.3.1`.
 - **CS2 `2000955` Win64/Linux gamedata & named `tier0.dll` linking**: Updated Win64 and Linux x64 signatures for CS2 `2000955`, wildcarded rel32/RIP displacements where unique, and updated Windows paired builds, packaging, and the release workflow to link against an offline by-name `tier0-named.lib` import library with zero-ordinal PE validation.
 - **Workshop maps & lifecycle hardening**: Added Workshop map identity support for saved spawn points, tracked `spawn_capacity` ownership per event binding, and unified cleanup across startup failures and shutdown.
 

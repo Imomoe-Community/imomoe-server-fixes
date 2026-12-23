@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Mai Ooizumi
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#include "convar_handle.hpp"
 #include "native_faults.hpp"
 #include "compat_guard_policy.hpp"
 #include "owned_code_patch.hpp"
@@ -173,10 +174,10 @@ struct OwnedMovementMask {
 std::vector<JumpStamp> g_lastJumps;
 std::int32_t g_jumpOwnerOffset{}, g_jumpPawnOffset{}, g_moveTickOffset{};
 thread_local bool g_jumpMapReady{};
-std::uint64_t g_rampStandable{};
+std::uint64_t g_rampStandable{ kInvalidConVarHandle };
 std::int32_t g_playerPawnChainOffset{}, g_pawnCollisionOffset{};
 std::int32_t g_collisionAttributeOffset{}, g_interactsWithOffset{};
-std::uint64_t g_solidTeammates{};
+std::uint64_t g_solidTeammates{ kInvalidConVarHandle };
 using SetCollisionInteractsWith = void ( * )( void*, std::int64_t );
 SetCollisionInteractsWith g_setCollisionInteractsWith{};
 std::unordered_map<std::int32_t, OwnedMovementMask> g_ownedMovementBits;
@@ -191,7 +192,8 @@ struct KeyValuesLimits {
 	int bytes{};
 };
 constexpr int kKeyValuesNativeMaxBytes = 1500;
-std::array<std::uint64_t, 3> g_keyValuesConVars;
+std::array<std::uint64_t, 3> g_keyValuesConVars{
+	kInvalidConVarHandle, kInvalidConVarHandle, kInvalidConVarHandle };
 std::mutex g_keyValuesMutex;
 KeyValuesLimits g_keyValuesLimits;
 std::array<compat_guards::KeyValuesBudget, ABSOLUTE_PLAYER_LIMIT> g_keyValuesClients;
@@ -410,7 +412,7 @@ ResultType OnPlayerSetupMove( polyhook::HookHandle, polyhook::ParametersHandle p
 	}
 	auto* services = static_cast<std::byte*>( polyhook::GetArgumentPointer( parameters, 0 ) );
 	if ( !services || g_playerPawnChainOffset <= 0 || g_pawnCollisionOffset <= 0 ||
-		g_collisionAttributeOffset < 0 || !g_solidTeammates ) {
+		g_collisionAttributeOffset < 0 || !IsValidConVarHandle( g_solidTeammates ) ) {
 		return ResultType::Ignored;
 	}
 	auto* pawn = reinterpret_cast<CNetworkVarChainer*>( services + g_playerPawnChainOffset )->GetObject();
@@ -695,8 +697,9 @@ const char* Attach( Fix fix, Module& module ) {
 		const auto ground = s2sdk::GetSchemaOffset( "CBaseEntity", "m_hGroundEntity" );
 		const auto moveType = s2sdk::GetSchemaOffset( "CBaseEntity", "m_nActualMoveType" );
 		const auto water = s2sdk::GetSchemaOffset( "CBaseEntity", "m_flWaterLevel" );
-		g_rampStandable = s2sdk::FindConVar( "sv_standable_normal" );
-		if ( !trace || cache <= 0 || pawn <= 0 || ground <= 0 || moveType <= 0 || water <= 0 || !g_rampStandable ) {
+		g_rampStandable = NormalizeConVarHandle( s2sdk::FindConVar( "sv_standable_normal" ) );
+		if ( !trace || cache <= 0 || pawn <= 0 || ground <= 0 || moveType <= 0 || water <= 0 ||
+			!IsValidConVarHandle( g_rampStandable ) ) {
 			return "native ramp trace or movement fields unavailable";
 		}
 		ramp::Configure( reinterpret_cast<ramp::HullTrace>( trace ), cache, pawn, ground, moveType, water );
@@ -746,16 +749,16 @@ const char* Attach( Fix fix, Module& module ) {
 		if ( !__polyhook_HookDetour || !__polyhook_GetArgumentPointer || !__polyhook_GetArgumentInt64 ||
 			!__polyhook_SetArgumentInt64 || !__polyhook_GetOriginalAddr || !__s2sdk_FindConVar ||
 			!__s2sdk_GetConVarInt32 || !__s2sdk_EntPointerToEntHandle || !__s2sdk_IsValidEntHandle ||
-			!__s2sdk_EntHandleToEntPointer || !__s2sdk_GetSchemaOffset ) {
+			!__s2sdk_EntHandleToEntPointer || !__s2sdk_GetSchemaOffset || !__s2sdk_GetEntSchema2 ) {
 			return "required movement classification or ConVar imports unavailable";
 		}
 		g_playerPawnChainOffset = s2sdk::GetSchemaOffset( "CPlayerPawnComponent", "__m_pChainEntity" );
 		g_pawnCollisionOffset = s2sdk::GetSchemaOffset( "CBaseEntity", "m_pCollision" );
 		g_collisionAttributeOffset = s2sdk::GetSchemaOffset( "CCollisionProperty", "m_collisionAttribute" );
 		g_interactsWithOffset = s2sdk::GetSchemaOffset( "VPhysicsCollisionAttribute_t", "m_nInteractsWith" );
-		g_solidTeammates = s2sdk::FindConVar( "mp_solid_teammates" );
+		g_solidTeammates = NormalizeConVarHandle( s2sdk::FindConVar( "mp_solid_teammates" ) );
 		if ( g_playerPawnChainOffset <= 0 || g_pawnCollisionOffset <= 0 || g_collisionAttributeOffset < 0 ||
-			g_interactsWithOffset < 0 || !g_solidTeammates ) {
+			g_interactsWithOffset < 0 || !IsValidConVarHandle( g_solidTeammates ) ) {
 			return "movement owner/collision schema or mp_solid_teammates unavailable";
 		}
 		if ( const char* error = module.hooks[0].Attach( signature( "ServerFixes::PlayerSetupMove" ),
@@ -797,7 +800,7 @@ void Init() noexcept {
 			limit( "sf_keyvalues_max_bytes", kKeyValuesNativeMaxBytes, "Maximum KeyValues command size in bytes.", kKeyValuesNativeMaxBytes ),
 		};
 	} catch ( ... ) {
-		g_keyValuesConVars = {};
+		g_keyValuesConVars.fill( kInvalidConVarHandle );
 	}
 }
 
@@ -864,7 +867,7 @@ Status Update( Fix fix, bool enabled, bool mapReady ) noexcept {
 		return { false, clean ? "disabled by configuration" : module.Reason( module.error ) };
 	}
 	if ( fix == Fix::KeyValues &&
-		std::ranges::find( g_keyValuesConVars, 0 ) != g_keyValuesConVars.end() ) {
+		std::ranges::any_of( g_keyValuesConVars, []( std::uint64_t handle ) { return !IsValidConVarHandle( handle ); } ) ) {
 		return { false, "could not create KeyValues limit ConVars" };
 	}
 	if ( !module.attempted ) {
@@ -946,23 +949,20 @@ bool Shutdown() noexcept {
 	bool clean = true;
 	for ( std::size_t i = 0; i < g_modules.size(); ++i ) {
 		auto& module = g_modules[i];
+		bool restored = true;
 		if ( static_cast<Fix>( i ) == Fix::EnemyCollisionFollowsTeammates ) {
 			g_enemyCollisionEnabled = false;
-			if ( !RestoreEnemyCollisionMasks() ) {
-				module.attempted = true;
-				module.error = "enemy collision mask restoration pending";
-				clean = false;
-				continue;
-			}
+			restored = RestoreEnemyCollisionMasks();
 		}
 		const bool released = module.Release();
-		if ( static_cast<Fix>( i ) == Fix::EnemyCollisionFollowsTeammates && released ) {
+		if ( static_cast<Fix>( i ) == Fix::EnemyCollisionFollowsTeammates && released && restored ) {
 			g_setCollisionInteractsWith = nullptr;
 			g_ownedMovementBits.clear();
 		}
-		module.attempted = !released;
-		module.error = released ? nullptr : "native fix cleanup pending";
-		clean = released && clean;
+		module.attempted = !released || !restored;
+		module.error = !released ? "native fix cleanup pending"
+			: ( !restored ? "enemy collision mask restoration pending" : nullptr );
+		clean = restored && released && clean;
 	}
 	clean = ReleaseCategorizeIfUnused() && clean;
 	if ( clean && g_config ) {

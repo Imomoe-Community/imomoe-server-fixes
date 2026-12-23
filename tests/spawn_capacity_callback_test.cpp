@@ -514,7 +514,7 @@ plg::string FakeGameDirectory() {
 }
 
 std::uint64_t FakeFindConVar( const plg::string& name ) {
-	return std::string_view( name.data(), name.size() ) == "mp_spectators_max" ? 7u : 0u;
+	return std::string_view( name.data(), name.size() ) == "mp_spectators_max" ? 7u : imomoe::server_fixes::kInvalidConVarHandle;
 }
 
 plg::string FakeGetConVarValue( std::uint64_t handle ) {
@@ -924,11 +924,11 @@ void TestTeamGuardPreservesAdmittedCapacityRetry() {
 	AddNativeSource( Team::Terrorist );
 	__s2sdk_CreateConVarInt32 = []( const plg::string& name, int, const plg::string&,
 		s2sdk::ConVarFlag, bool, int, bool, int ) -> std::uint64_t {
-		return std::string_view( name.data(), name.size() ) == "sf_team_switch_limit" ? 1 : 0;
+		return std::string_view( name.data(), name.size() ) == "sf_team_switch_limit" ? 1 : imomoe::server_fixes::kInvalidConVarHandle;
 	};
 	__s2sdk_GetConVarInt32 = []( std::uint64_t ) { return 1; };
 	__s2sdk_CreateConVarBool = []( const plg::string&, bool, const plg::string&, s2sdk::ConVarFlag,
-		bool, bool, bool, bool ) -> std::uint64_t { return 0; };
+		bool, bool, bool, bool ) -> std::uint64_t { return imomoe::server_fixes::kInvalidConVarHandle; };
 	guards::Init();
 	guards::Update( true );
 	QueueCapacityFailureForCurrentClient();
@@ -1962,9 +1962,9 @@ void TestCheatsOffClearsNoclipAcrossPawnReplacement() {
 	g_otherTPlayers = 0;
 	__s2sdk_CreateConVarInt32 = nullptr;
 	__s2sdk_CreateConVarBool = []( const plg::string& name, bool, const plg::string&, s2sdk::ConVarFlag,
-		bool, bool, bool, bool ) -> std::uint64_t { return name == "sf_noclip_reset" ? 1 : 0; };
+		bool, bool, bool, bool ) -> std::uint64_t { return name == "sf_noclip_reset" ? 1 : imomoe::server_fixes::kInvalidConVarHandle; };
 	__s2sdk_GetConVarBool = []( std::uint64_t handle ) { return handle == 1; };
-	__s2sdk_FindConVar = []( const plg::string& name ) -> std::uint64_t { return name == "sv_cheats" ? 2 : 0; };
+	__s2sdk_FindConVar = []( const plg::string& name ) -> std::uint64_t { return name == "sv_cheats" ? 2 : imomoe::server_fixes::kInvalidConVarHandle; };
 	__s2sdk_HookConVarChange = []( std::uint64_t, s2sdk::ConVarCallback callback ) { changed = callback; return true; };
 	__s2sdk_UnhookConVarChange = []( std::uint64_t, s2sdk::ConVarCallback ) { changed = nullptr; return true; };
 	__s2sdk_GetEntSchemaEnt2 = []( void*, const plg::string&, const plg::string&, int ) { return g_playerPawnHandle; };

@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Mai Ooizumi
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#include "convar_handle.hpp"
 #include "game_ban_fix.hpp"
 #include "game_ban_pass.hpp"
 #include "server_code.hpp"
@@ -35,7 +36,7 @@ Hook g_identity;
 GcBanMap* g_bans{};
 s2sdk::ConfigId g_config{};
 std::ptrdiff_t g_controllerSteamId{};
-std::uint64_t g_cooldown{};
+std::uint64_t g_cooldown{ kInvalidConVarHandle };
 BanPass g_pass;
 unsigned int g_depth{};
 bool g_armed{};
@@ -154,8 +155,8 @@ const char* Attach() {
 	if ( !image.ok ) {
 		return "server image unavailable";
 	}
-	g_cooldown = s2sdk::FindConVar( plg::string( "sv_kick_players_with_cooldown" ) );
-	if ( !g_cooldown ) {
+	g_cooldown = NormalizeConVarHandle( s2sdk::FindConVar( plg::string( "sv_kick_players_with_cooldown" ) ) );
+	if ( !IsValidConVarHandle( g_cooldown ) ) {
 		return "sv_kick_players_with_cooldown not found";
 	}
 	g_config = LoadServerFixesGameData();

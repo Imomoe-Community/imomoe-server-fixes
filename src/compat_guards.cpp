@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+#include "convar_handle.hpp"
 #include "compat_guards.hpp"
 #include "compat_guard_policy.hpp"
 #include "chat_policy.hpp"
@@ -27,8 +28,10 @@ namespace {
 using namespace std::chrono_literals;
 using s2sdk::ResultType;
 
-std::uint64_t g_voiceFix{}, g_voiceRate{}, g_voiceBytes{}, g_voicePackets{}, g_teamLimit{}, g_noclip{}, g_cheats{};
-std::uint64_t g_workshopVoice{}, g_playerGhost{};
+std::uint64_t g_voiceFix{ kInvalidConVarHandle }, g_voiceRate{ kInvalidConVarHandle },
+	g_voiceBytes{ kInvalidConVarHandle }, g_voicePackets{ kInvalidConVarHandle },
+	g_teamLimit{ kInvalidConVarHandle }, g_noclip{ kInvalidConVarHandle }, g_cheats{ kInvalidConVarHandle };
+std::uint64_t g_workshopVoice{ kInvalidConVarHandle }, g_playerGhost{ kInvalidConVarHandle };
 int g_voiceRateLimit{}, g_voiceByteLimit{}, g_voicePacketLimit{}, g_teamSwitchLimit{};
 bool g_voiceHooked{}, g_teamHooked{}, g_disconnectHooked{}, g_noclipReady{}, g_noclipEnabled{};
 bool g_voiceFixEnabled{}, g_voiceRateRequested{};
@@ -157,7 +160,7 @@ bool ClearNoclip() {
 		g_cheatsHooked = false;
 	}
 	if ( !g_cheatsHooked ) {
-		g_cheats = 0;
+		g_cheats = kInvalidConVarHandle;
 	}
 	return !g_cheatsHooked;
 }
@@ -228,7 +231,7 @@ void ResetGhosts() {
 }
 
 void UpdateMapRepairs( bool mapReady ) {
-	g_workshopVoiceEnabled = g_workshopVoice && __s2sdk_GetConVarBool && s2sdk::GetConVarBool( g_workshopVoice );
+	g_workshopVoiceEnabled = IsValidConVarHandle( g_workshopVoice ) && __s2sdk_GetConVarBool && s2sdk::GetConVarBool( g_workshopVoice );
 	if ( !mapReady || !g_workshopVoiceEnabled || !__s2sdk_GetCurrentWorkshopMap ||
 		!__s2sdk_HookSendNetMessage || !__s2sdk_UnhookSendNetMessage ||
 		!__s2sdk_UserMessageFindMessageIdByName || !__s2sdk_UserMessageGetMessageID ||
@@ -247,7 +250,7 @@ void UpdateMapRepairs( bool mapReady ) {
 		}
 	}
 
-	g_ghostEnabled = g_playerGhost && __s2sdk_GetConVarBool && s2sdk::GetConVarBool( g_playerGhost );
+	g_ghostEnabled = IsValidConVarHandle( g_playerGhost ) && __s2sdk_GetConVarBool && s2sdk::GetConVarBool( g_playerGhost );
 	if ( !mapReady || !g_ghostEnabled || !__s2sdk_HookEvent || !__s2sdk_UnhookEvent || !__s2sdk_GetMaxClients ||
 		!__s2sdk_GetClientTeam || !__s2sdk_IsClientAlive || !__s2sdk_PlayerSlotToEntHandle ||
 		!__s2sdk_EntHandleToEntPointer || !__s2sdk_GetEntSchemaEnt2 || !__s2sdk_GetEntityTeam || !__s2sdk_ChangeClientTeam ||
@@ -324,12 +327,12 @@ void Init() noexcept {
 
 void Update( bool mapReady ) noexcept {
 	try {
-		g_voiceFixEnabled = g_voiceFix && __s2sdk_GetConVarBool && s2sdk::GetConVarBool( g_voiceFix );
-		const auto requestedRate = g_voiceRate ? s2sdk::GetConVarInt32( g_voiceRate ) : 0;
+		g_voiceFixEnabled = IsValidConVarHandle( g_voiceFix ) && __s2sdk_GetConVarBool && s2sdk::GetConVarBool( g_voiceFix );
+		const auto requestedRate = IsValidConVarHandle( g_voiceRate ) ? s2sdk::GetConVarInt32( g_voiceRate ) : 0;
 		g_voiceRateRequested = requestedRate > 0;
-		g_teamSwitchLimit = g_teamLimit ? s2sdk::GetConVarInt32( g_teamLimit ) : 0;
-		const bool rateBindings = g_voiceBytes && g_voicePackets && __s2sdk_VoiceDataGetAudio &&
-			__s2sdk_VoiceDataGetNumPackets && __s2sdk_VoiceDataGetPacketOffsets;
+		g_teamSwitchLimit = IsValidConVarHandle( g_teamLimit ) ? s2sdk::GetConVarInt32( g_teamLimit ) : 0;
+		const bool rateBindings = IsValidConVarHandle( g_voiceBytes ) && IsValidConVarHandle( g_voicePackets ) &&
+			__s2sdk_VoiceDataGetAudio && __s2sdk_VoiceDataGetNumPackets && __s2sdk_VoiceDataGetPacketOffsets;
 		const bool rateWanted = g_voiceRateRequested && rateBindings;
 		if ( ( rateWanted || g_teamSwitchLimit ) && !g_disconnectHooked &&
 			__s2sdk_OnClientDisconnect_Register && __s2sdk_OnClientDisconnect_Unregister ) {
@@ -364,7 +367,7 @@ void Update( bool mapReady ) noexcept {
 		}
 
 		UpdateMapRepairs( mapReady );
-		g_noclipEnabled = g_noclip && __s2sdk_GetConVarBool && s2sdk::GetConVarBool( g_noclip );
+		g_noclipEnabled = IsValidConVarHandle( g_noclip ) && __s2sdk_GetConVarBool && s2sdk::GetConVarBool( g_noclip );
 		if ( !mapReady || !g_noclipEnabled || !__s2sdk_FindConVar || !__s2sdk_GetMaxClients ||
 			!__s2sdk_IsClientAlive || !__s2sdk_PlayerSlotToEntHandle || !__s2sdk_EntHandleToEntPointer ||
 			!__s2sdk_GetEntSchemaEnt2 || !__s2sdk_GetEntityMoveType ||
@@ -373,10 +376,10 @@ void Update( bool mapReady ) noexcept {
 			(void)ClearNoclip();
 			return;
 		}
-		if ( !g_cheats ) {
-			g_cheats = s2sdk::FindConVar( plg::string( "sv_cheats" ) );
+		if ( !IsValidConVarHandle( g_cheats ) ) {
+			g_cheats = NormalizeConVarHandle( s2sdk::FindConVar( plg::string( "sv_cheats" ) ) );
 		}
-		if ( !g_cheats ) {
+		if ( !IsValidConVarHandle( g_cheats ) ) {
 			return;
 		}
 		if ( !g_cheatsHooked ) {

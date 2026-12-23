@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Mai Ooizumi
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#include "convar_handle.hpp"
 #include "spectator_compat.hpp"
 
 #include "spectator_compat_policy.hpp"
@@ -44,7 +45,7 @@ struct GameRulesLease {
 ConVarLease g_conVarLease;
 GameRulesLease g_gameRulesLease;
 bool g_gameRulesYielded{};
-std::uint64_t g_conVarHandle{};
+std::uint64_t g_conVarHandle{ kInvalidConVarHandle };
 std::int32_t g_schemaOffset{ -2 };
 std::int32_t g_schemaChainOffset{ -2 };
 bool g_mapEndRegistered{};
@@ -98,19 +99,19 @@ bool UnregisterMapEnd() noexcept {
 }
 
 std::uint64_t SpectatorConVar() noexcept {
-	if ( g_conVarHandle != 0 ) {
+	if ( IsValidConVarHandle( g_conVarHandle ) ) {
 		return g_conVarHandle;
 	}
 	try {
-		g_conVarHandle = s2sdk::FindConVar( plg::string( kConVarName ) );
+		g_conVarHandle = NormalizeConVarHandle( s2sdk::FindConVar( plg::string( kConVarName ) ) );
 	} catch ( ... ) {
-		g_conVarHandle = 0;
+		g_conVarHandle = kInvalidConVarHandle;
 	}
 	return g_conVarHandle;
 }
 
 bool ReadConVar( std::uint64_t handle, std::string& raw, std::int64_t& parsed, std::string& error ) {
-	if ( handle == 0 ) {
+	if ( !IsValidConVarHandle( handle ) ) {
 		error = "mp_spectators_max was not found";
 		return false;
 	}
@@ -328,7 +329,7 @@ bool RestoreConVar( std::string& error ) noexcept {
 	}
 	if ( !g_conVarLease.ownsCurrent ) {
 		g_conVarLease = {};
-		g_conVarHandle = 0;
+		g_conVarHandle = kInvalidConVarHandle;
 		return true;
 	}
 	if ( !__s2sdk_GetConVarValue || !__s2sdk_SetConVarValue || !__s2sdk_FindConVar ) {
@@ -337,7 +338,7 @@ bool RestoreConVar( std::string& error ) noexcept {
 	}
 	try {
 		const auto handle = SpectatorConVar();
-		if ( handle == 0 ) {
+		if ( !IsValidConVarHandle( handle ) ) {
 			error = "mp_spectators_max was not found while checking ownership";
 			return false;
 		}
@@ -348,13 +349,13 @@ bool RestoreConVar( std::string& error ) noexcept {
 			// A non-integer value cannot still be the integer this module wrote.
 			// Relinquish ownership rather than overwriting another owner's value.
 			g_conVarLease = {};
-			g_conVarHandle = 0;
+			g_conVarHandle = kInvalidConVarHandle;
 			return true;
 		}
 		if ( !ShouldRestoreOwnedValue( g_conVarLease.captured, g_conVarLease.ownsCurrent,
 			current, g_conVarLease.lastApplied ) ) {
 			g_conVarLease = {};
-			g_conVarHandle = 0;
+			g_conVarHandle = kInvalidConVarHandle;
 			return true;
 		}
 		s2sdk::SetConVarValue( handle, plg::string( g_conVarLease.previous ), false, false );
@@ -365,7 +366,7 @@ bool RestoreConVar( std::string& error ) noexcept {
 			return false;
 		}
 		g_conVarLease = {};
-		g_conVarHandle = 0;
+		g_conVarHandle = kInvalidConVarHandle;
 		return true;
 	} catch ( ... ) {
 		error = "mp_spectators_max restoration threw";
@@ -384,7 +385,7 @@ bool RestoreOwnedConVarAtMapEnd( std::string& error ) {
 	}
 	try {
 		const auto handle = SpectatorConVar();
-		if ( handle == 0 ) {
+		if ( !IsValidConVarHandle( handle ) ) {
 			error = "mp_spectators_max was not found at map end";
 			return false;
 		}
@@ -470,7 +471,7 @@ void ResetCapacityCycle() noexcept {
 	g_conVarLease = {};
 	g_gameRulesLease = {};
 	g_gameRulesYielded = false;
-	g_conVarHandle = 0;
+	g_conVarHandle = kInvalidConVarHandle;
 }
 
 void SetReason( std::string reason ) noexcept {
@@ -538,7 +539,7 @@ Status Update( bool enabled, bool schemaQueriesReady ) noexcept {
 			return { false, g_reason };
 		}
 		const auto handle = SpectatorConVar();
-		if ( handle == 0 ) {
+		if ( !IsValidConVarHandle( handle ) ) {
 			SetReason( "mp_spectators_max was not found" );
 			return { false, g_reason };
 		}

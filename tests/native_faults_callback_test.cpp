@@ -430,6 +430,30 @@ void CheckHookOwnership() {
 	Require( ReleaseCategorizeIfUnused() && !g_detour.exists, "last categorization consumer did not release the hook" );
 }
 
+void CheckConVarAndShutdown() {
+	using imomoe::server_fixes::IsValidConVarHandle;
+	using imomoe::server_fixes::kInvalidConVarHandle;
+	using imomoe::server_fixes::NormalizeConVarHandle;
+	static_assert( !IsValidConVarHandle( kInvalidConVarHandle ) );
+	static_assert( IsValidConVarHandle( 0 ) );
+	static_assert( IsValidConVarHandle( 1 ) );
+	static_assert( NormalizeConVarHandle( kInvalidConVarHandle ) == kInvalidConVarHandle );
+	static_assert( NormalizeConVarHandle( 0 ) == 0 );
+
+	g_detour = {};
+	std::array<std::byte, 32> code{};
+	auto& enemy = State( Fix::EnemyCollisionFollowsTeammates );
+	Require( !enemy.hooks[0].Attach( code.data(), "test", OnPlayerSetupMove, DataType::Int64,
+		{ DataType::Pointer, DataType::Pointer, DataType::Pointer }, false, HookPhases::Both ),
+		"could not attach enemy collision test hook" );
+	enemy.armed = true;
+	g_setCollisionInteractsWith = nullptr;
+	g_ownedMovementBits[42] = {};
+	Require( !Shutdown() && !g_detour.exists && !enemy.armed && enemy.attempted,
+		"shutdown must still release detours when collision mask restoration fails" );
+	g_ownedMovementBits.clear();
+}
+
 } // namespace
 
 int main() {
@@ -441,5 +465,6 @@ int main() {
 	CheckJumpSpamStamp();
 	CheckRampMovement();
 	CheckHookOwnership();
+	CheckConVarAndShutdown();
 	Require( Shutdown(), "native fixes did not shut down" );
 }

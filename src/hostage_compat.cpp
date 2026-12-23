@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Mai Ooizumi
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#include "convar_handle.hpp"
 #include "hostage_compat.hpp"
 
 #include "hostage_dispatch_read.hpp"
@@ -99,10 +100,10 @@ bool g_disconnectRegistered{};
 s2sdk::ConfigId g_gameConfig{};
 std::int32_t g_touchVTableOffset{-1};
 std::uintptr_t g_dispatchTargetOffset{};
-std::uint64_t g_enabledConVarHandle{};
-std::uint64_t g_onlyCtsConVar{};
-std::uint64_t g_gameTypeConVar{};
-std::uint64_t g_gameModeConVar{};
+std::uint64_t g_enabledConVarHandle{ kInvalidConVarHandle };
+std::uint64_t g_onlyCtsConVar{ kInvalidConVarHandle };
+std::uint64_t g_gameTypeConVar{ kInvalidConVarHandle };
+std::uint64_t g_gameModeConVar{ kInvalidConVarHandle };
 
 struct SchemaOffsets {
 	std::int32_t hostageServices;
@@ -169,14 +170,14 @@ std::string EntityClass( std::int32_t handle ) noexcept {
 
 std::uint64_t FindConVar( std::string_view name ) noexcept {
 	try {
-		return __s2sdk_FindConVar ? s2sdk::FindConVar( plg::string( name ) ) : 0;
+		return __s2sdk_FindConVar ? NormalizeConVarHandle( s2sdk::FindConVar( plg::string( name ) ) ) : kInvalidConVarHandle;
 	} catch ( ... ) {
-		return 0;
+		return kInvalidConVarHandle;
 	}
 }
 
 bool ReadIntConVar( std::uint64_t handle, std::int32_t& value ) noexcept {
-	if ( !handle || !__s2sdk_GetConVarValue ) {
+	if ( !IsValidConVarHandle( handle ) || !__s2sdk_GetConVarValue ) {
 		return false;
 	}
 	try {
@@ -190,7 +191,7 @@ bool ReadIntConVar( std::uint64_t handle, std::int32_t& value ) noexcept {
 }
 
 bool ReadBoolConVar( std::uint64_t handle, bool& value ) noexcept {
-	if ( !handle || !__s2sdk_GetConVarValue ) {
+	if ( !IsValidConVarHandle( handle ) || !__s2sdk_GetConVarValue ) {
 		return false;
 	}
 	try {
@@ -210,7 +211,7 @@ bool ReadBoolConVar( std::uint64_t handle, bool& value ) noexcept {
 }
 
 std::uint64_t CachedConVar( std::uint64_t& handle, std::string_view name ) noexcept {
-	if ( !handle ) {
+	if ( !IsValidConVarHandle( handle ) ) {
 		handle = FindConVar( name );
 	}
 	return handle;
@@ -932,7 +933,7 @@ void FinalizeTouchFrame( TouchFrame& frame ) noexcept {
 			.nativeRescueHandlerWasInvoked = frame.handlerObserved,
 			.nativeRescueHandlerObservationCertain = frame.handlerObservationCertain,
 		};
-		if ( !g_enabledConVarHandle || !s2sdk::GetConVarBool( g_enabledConVarHandle ) ) {
+		if ( !IsValidConVarHandle( g_enabledConVarHandle ) || !s2sdk::GetConVarBool( g_enabledConVarHandle ) ) {
 			return;
 		}
 		const auto action = g_attempts.Finalize( frame.key, facts );
@@ -1353,14 +1354,14 @@ bool Shutdown() noexcept {
 	}
 	g_gameConfig = 0;
 	g_initialized = false;
-	g_enabledConVarHandle = 0;
+	g_enabledConVarHandle = kInvalidConVarHandle;
 	g_roundActive = false;
 	g_observedRoundStart.reset();
 	g_ctLifecycleReady = false;
 	g_lastTouchSync = {};
 	g_tTargetGate.reset_configuration();
 	g_tGateAttempted = false;
-	g_onlyCtsConVar = g_gameTypeConVar = g_gameModeConVar = 0;
+	g_onlyCtsConVar = g_gameTypeConVar = g_gameModeConVar = kInvalidConVarHandle;
 	g_attempts.Clear();
 	g_rescueZones.clear();
 	return true;

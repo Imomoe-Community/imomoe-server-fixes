@@ -7,6 +7,7 @@
 #include <s2sdk/s2sdk.hpp>
 
 #include "chat_policy.hpp"
+#include "convar_handle.hpp"
 #include "chat_listener.hpp"
 #include "compat_guards.hpp"
 #include "cvar_config_defaults.hpp"
@@ -42,6 +43,8 @@ struct ModuleStatus {
 	std::string reason = "not initialized";
 };
 
+using imomoe::server_fixes::IsValidConVarHandle;
+using imomoe::server_fixes::kInvalidConVarHandle;
 namespace native_faults = imomoe::server_fixes::native_faults;
 namespace guards = imomoe::server_fixes::compat_guards;
 namespace maps = imomoe::server_fixes::map_maintenance;
@@ -51,7 +54,7 @@ struct NativeModule {
 	const char* conVarName;
 	const char* description;
 	bool enabledByDefault;
-	std::uint64_t conVar{};
+	std::uint64_t conVar{ kInvalidConVarHandle };
 	ModuleStatus status{ false };
 };
 
@@ -76,18 +79,18 @@ ModuleStatus g_hostage;
 ModuleStatus g_spawnCapacity;
 ModuleStatus g_spectatorCompat;
 ModuleStatus g_gameBanFix{ false };
-std::uint64_t g_chatConVar = 0;
-std::uint64_t g_hostageConVar = 0;
-std::uint64_t g_spawnCapacityConVar = 0;
-std::uint64_t g_spectatorCompatConVar = 0;
-std::uint64_t g_gameBanFixConVar = 0;
+std::uint64_t g_chatConVar = kInvalidConVarHandle;
+std::uint64_t g_hostageConVar = kInvalidConVarHandle;
+std::uint64_t g_spawnCapacityConVar = kInvalidConVarHandle;
+std::uint64_t g_spectatorCompatConVar = kInvalidConVarHandle;
+std::uint64_t g_gameBanFixConVar = kInvalidConVarHandle;
 bool g_chatListenerRegistered = false;
 bool g_statusCommandRegistered = false;
 bool g_lifecycleActive = false;
 std::string g_cvarMap;
 
 bool ReadEnabled( std::uint64_t handle, bool fallback ) noexcept {
-	if ( handle == 0 ) {
+	if ( !IsValidConVarHandle( handle ) ) {
 		return fallback;
 	}
 	try {
@@ -322,7 +325,7 @@ void RefreshModuleStates( bool includeDiagnostics ) noexcept {
 		}, OnCvarMapStart );
 	const bool schemaQueriesReady = lifecycleReady && imomoe::server_fixes::runtime_lifecycle::SchemaQueriesReady();
 	for ( auto& module : g_nativeModules ) {
-		module.status.enabled = module.conVar && ReadEnabled( module.conVar, module.enabledByDefault );
+		module.status.enabled = IsValidConVarHandle( module.conVar ) && ReadEnabled( module.conVar, module.enabledByDefault );
 		const auto status = [&] {
 			switch ( module.fix ) {
 			case native_faults::Fix::BlankMap: return maps::UpdateBlankMap( module.status.enabled, schemaQueriesReady, !includeDiagnostics );
@@ -331,7 +334,7 @@ void RefreshModuleStates( bool includeDiagnostics ) noexcept {
 			}
 		}();
 		module.status.available = status.available;
-		module.status.reason = module.conVar ? status.reason : "could not create feature ConVar";
+		module.status.reason = IsValidConVarHandle( module.conVar ) ? status.reason : "could not create feature ConVar";
 	}
 	const auto hostageStatus = imomoe::server_fixes::hostage::Update( g_hostage.enabled, g_hostageConVar );
 	g_hostage.available = hostageStatus.available;
@@ -352,7 +355,7 @@ void RefreshModuleStates( bool includeDiagnostics ) noexcept {
 	g_gameBanFix.enabled = ReadEnabled( g_gameBanFixConVar, false );
 	const auto gameBanStatus = imomoe::server_fixes::game_ban_fix::Update( g_gameBanFix.enabled );
 	g_gameBanFix.available = gameBanStatus.available;
-	g_gameBanFix.reason = g_gameBanFixConVar ? gameBanStatus.reason : "could not create sf_game_ban_fix";
+	g_gameBanFix.reason = IsValidConVarHandle( g_gameBanFixConVar ) ? gameBanStatus.reason : "could not create sf_game_ban_fix";
 	if ( g_chat.enabled ) {
 		(void)RegisterChatListener();
 	} else {
@@ -404,8 +407,8 @@ public:
 			g_spectatorCompatConVar = s2sdk::CreateConVarBool( plg::string( kSpectatorCompatConVar ), true,
 				plg::string( "Synchronizes spectator capacity with actual maxplayers." ),
 				s2sdk::ConVarFlag::SpOnly, false, false, false, false );
-			if ( g_chatConVar == 0 || g_hostageConVar == 0 || g_spawnCapacityConVar == 0 ||
-				g_spectatorCompatConVar == 0 ) {
+			if ( !IsValidConVarHandle( g_chatConVar ) || !IsValidConVarHandle( g_hostageConVar ) ||
+				!IsValidConVarHandle( g_spawnCapacityConVar ) || !IsValidConVarHandle( g_spectatorCompatConVar ) ) {
 				return plg::PluginResult{ "Could not create ServerFixes ConVars" };
 			}
 
@@ -414,9 +417,9 @@ public:
 					plg::string( "Fixes stale Game Coordinator ban records on supported CS2 builds." ),
 					s2sdk::ConVarFlag::SpOnly, false, false, false, false );
 			} catch ( ... ) {
-				g_gameBanFixConVar = 0;
+				g_gameBanFixConVar = kInvalidConVarHandle;
 			}
-			if ( g_gameBanFixConVar == 0 ) {
+			if ( !IsValidConVarHandle( g_gameBanFixConVar ) ) {
 				Log( "[ServerFixes] could not create sf_game_ban_fix; GameBanFix disabled" );
 			}
 			for ( auto& module : g_nativeModules ) {
@@ -424,7 +427,7 @@ public:
 					module.conVar = s2sdk::CreateConVarBool( plg::string( module.conVarName ), module.enabledByDefault,
 						plg::string( module.description ), s2sdk::ConVarFlag::SpOnly, false, false, false, false );
 				} catch ( ... ) {
-					module.conVar = 0;
+					module.conVar = kInvalidConVarHandle;
 				}
 			}
 

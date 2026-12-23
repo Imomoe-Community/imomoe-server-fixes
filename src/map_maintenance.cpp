@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+#include "convar_handle.hpp"
 #include "map_maintenance.hpp"
 #include "map_maintenance_policy.hpp"
 #include "runtime_lifecycle.hpp"
@@ -71,12 +72,14 @@ constexpr struct {
 	{ "sf_animation_warn_minutes", 2, 1440, "Warning time before an occupied map can refresh at round end." },
 	{ "sf_animation_round_wait_minutes", 10, 1440, "Maximum wait after the warning if the current mode does not end a round." },
 };
-std::array<std::uint64_t, std::size( kRefreshSettings )> g_refreshVars{};
+std::array<std::uint64_t, std::size( kRefreshSettings )> g_refreshVars{
+	kInvalidConVarHandle, kInvalidConVarHandle, kInvalidConVarHandle,
+	kInvalidConVarHandle, kInvalidConVarHandle, kInvalidConVarHandle };
 LongMapClock g_clock;
 std::optional<TimeCarry> g_carry;
 std::optional<TimeLease> g_timeLease;
-std::uint64_t g_timelimit{};
-std::uint64_t g_matchRestartDelay{};
+std::uint64_t g_timelimit{ kInvalidConVarHandle };
+std::uint64_t g_matchRestartDelay{ kInvalidConVarHandle };
 Clock::time_point g_nextPoll;
 struct {
 	int warmup;
@@ -227,7 +230,7 @@ void ReloadMap( const MapTarget& map ) {
 std::optional<RefreshConfig> ReadRefreshConfig() {
 	std::array<int, std::size( kRefreshSettings )> values{};
 	for ( std::size_t i = 0; i < values.size(); ++i ) {
-		if ( !g_refreshVars[i] ) {
+		if ( !IsValidConVarHandle( g_refreshVars[i] ) ) {
 			return std::nullopt;
 		}
 		const int value = s2sdk::GetConVarInt32( g_refreshVars[i] );
@@ -361,7 +364,7 @@ void Init() noexcept {
 				s2sdk::ConVarFlag::SpOnly, true, 0, true, option.max );
 		}
 	} catch ( ... ) {
-		g_refreshVars = {};
+		g_refreshVars.fill( kInvalidConVarHandle );
 	}
 }
 
@@ -436,9 +439,9 @@ native_faults::Status UpdateSlowAnimation( bool enabled, bool mapReady, bool run
 				s2sdk::GetGameConfigOffset( g_transitionConfig, "CCSGameRules::MatchEndedPhase" ),
 				s2sdk::GetSchemaOffset( rules, "m_flGameStartTime" ),
 				s2sdk::GetSchemaOffset( rules, "m_totalRoundsPlayed" ), s2sdk::GetSchemaOffset( rules, "m_fRoundStartTime" ) };
-			g_timelimit = s2sdk::FindConVar( "mp_timelimit" );
-			g_matchRestartDelay = s2sdk::FindConVar( "mp_match_restart_delay" );
-			if ( !g_timelimit || !g_matchRestartDelay || g_rules.warmup <= 0 || g_rules.phase <= 0 || g_rules.matchEndedPhase < 0 ||
+			g_timelimit = NormalizeConVarHandle( s2sdk::FindConVar( "mp_timelimit" ) );
+			g_matchRestartDelay = NormalizeConVarHandle( s2sdk::FindConVar( "mp_match_restart_delay" ) );
+			if ( !IsValidConVarHandle( g_timelimit ) || !IsValidConVarHandle( g_matchRestartDelay ) || g_rules.warmup <= 0 || g_rules.phase <= 0 || g_rules.matchEndedPhase < 0 ||
 				g_rules.start <= 0 || g_rules.rounds <= 0 ||
 				g_rules.roundStart <= 0 ) {
 				g_slowMapError = "match timing fields unavailable";

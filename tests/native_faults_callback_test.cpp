@@ -441,7 +441,7 @@ void CheckConVarAndShutdown() {
 	static_assert( NormalizeConVarHandle( 0 ) == 0 );
 
 	g_detour = {};
-	std::array<std::byte, 32> code{};
+	static std::array<std::byte, 32> code{};
 	auto& enemy = State( Fix::EnemyCollisionFollowsTeammates );
 	Require( !enemy.hooks[0].Attach( code.data(), "test", OnPlayerSetupMove, DataType::Int64,
 		{ DataType::Pointer, DataType::Pointer, DataType::Pointer }, false, HookPhases::Both ),
@@ -452,6 +452,106 @@ void CheckConVarAndShutdown() {
 	Require( !Shutdown() && !g_detour.exists && !enemy.armed && enemy.attempted,
 		"shutdown must still release detours when collision mask restoration fails" );
 	g_ownedMovementBits.clear();
+
+	// CPP-02: when hooks[1] owns the live trampoline needed by RestoreEnemyCollisionMasks,
+	// failed restoration must keep the trampoline alive for retry, and release must clear the pointer.
+	struct CollisionFixture {
+		std::uint64_t interactsWith{};
+	};
+	static CollisionFixture collision{ CONTENTS_PLAYER | CONTENTS_CSGO_TEAM1 };
+	struct PawnFixture {
+		void* padding{};
+		CollisionFixture* collision{};
+	};
+	static PawnFixture pawn{ nullptr, &collision };
+	collision = { CONTENTS_PLAYER | CONTENTS_CSGO_TEAM1 };
+	pawn = { nullptr, &collision };
+	g_pawnCollisionOffset = static_cast<std::int32_t>( offsetof( PawnFixture, collision ) );
+	g_collisionAttributeOffset = 0;
+	g_interactsWithOffset = static_cast<std::int32_t>( offsetof( CollisionFixture, interactsWith ) );
+	__s2sdk_IsValidEntHandle = []( std::int32_t handle ) { return handle == 42; };
+	__s2sdk_EntHandleToEntPointer = []( std::int32_t handle ) -> void* { return handle == 42 ? &pawn : nullptr; };
+	__s2sdk_EntPointerToEntHandle = []( void* entity ) { return entity == &pawn ? 42 : -1; };
+	static bool throwOnRestore{};
+	static std::uint64_t restoredMaskWritten{};
+	static int restoreCalls{};
+	auto fakeTrampoline = +[]( void* obj, std::int64_t mask ) {
+		++restoreCalls;
+		Require( g_detour.exists, "collision mask restore called a freed trampoline" );
+		if ( throwOnRestore ) {
+			throw std::runtime_error( "transient restore failure" );
+		}
+		static_cast<CollisionFixture*>( obj )->interactsWith = static_cast<std::uint64_t>( mask );
+		restoredMaskWritten = static_cast<std::uint64_t>( mask );
+	};
+
+	g_detour = {};
+	Require( !enemy.hooks[1].Attach( code.data(), "test", OnSetCollisionInteractsWith, DataType::Void,
+		{ DataType::Pointer, DataType::Int64 } ),
+		"could not attach collision setter test hook" );
+	enemy.armed = true;
+	g_setCollisionInteractsWith = fakeTrampoline;
+	g_ownedMovementBits[42] = OwnedMovementMask{ CONTENTS_PLAYER | CONTENTS_CSGO_TEAM2, CONTENTS_PLAYER | CONTENTS_CSGO_TEAM1 };
+	throwOnRestore = true;
+	restoreCalls = 0;
+	Require( !Shutdown() && g_detour.exists && g_setCollisionInteractsWith == fakeTrampoline &&
+		!enemy.armed && enemy.attempted && restoreCalls >= 1,
+		"shutdown must retain trampoline while collision mask restoration fails and needs retry" );
+	throwOnRestore = false;
+	Require( Shutdown() && !g_detour.exists && g_setCollisionInteractsWith == nullptr &&
+		g_ownedMovementBits.empty() && restoredMaskWritten == ( CONTENTS_PLAYER | CONTENTS_CSGO_TEAM2 ),
+		"retry shutdown must restore mask via live trampoline, unhook, and clear trampoline pointer" );
+
+	// Partial release: if hooks[1] releases while hooks[0] fails to release, trampoline pointer must still be cleared.
+	g_detour = {};
+	std::array<std::byte, 32> secondCode{};
+	static FakeDetour secondDetour{};
+	__polyhook_FindDetour = []( void* addr ) -> void* {
+		auto& d = addr == &code[0] ? g_detour : secondDetour;
+		return d.exists ? &d : nullptr;
+	};
+	__polyhook_HookDetour = []( void* addr, DataType, const plg::vector<DataType>&, std::int32_t, const plg::string& ) -> void* {
+		auto& d = addr == &code[0] ? g_detour : secondDetour;
+		d.exists = true;
+		return &d;
+	};
+	__polyhook_AddCallback = []( void* h, CallbackType type, polyhook::CallbackHandler cb ) {
+		auto& d = *static_cast<FakeDetour*>( h );
+		( type == CallbackType::Pre ? d.callback : d.post ) = cb;
+		return true;
+	};
+	__polyhook_IsCallbackRegistered = []( void* h, CallbackType type, polyhook::CallbackHandler cb ) {
+		auto& d = *static_cast<FakeDetour*>( h );
+		return ( type == CallbackType::Pre ? d.callback : d.post ) == cb;
+	};
+	__polyhook_RemoveCallback = []( void* h, CallbackType type, polyhook::CallbackHandler ) {
+		auto& d = *static_cast<FakeDetour*>( h );
+		if ( d.rejectRemoval ) return false;
+		( type == CallbackType::Pre ? d.callback : d.post ) = nullptr;
+		return true;
+	};
+	__polyhook_AreCallbacksRegistered = []( void* h ) {
+		auto& d = *static_cast<FakeDetour*>( h );
+		return d.callback || d.post || d.otherCallback;
+	};
+	__polyhook_UnhookDetour = []( void* addr ) {
+		auto& d = addr == &code[0] ? g_detour : secondDetour;
+		if ( d.rejectUnhook ) return false;
+		d.exists = false;
+		return true;
+	};
+	Require( !enemy.hooks[0].Attach( code.data(), "setup", OnPlayerSetupMove, DataType::Int64,
+		{ DataType::Pointer, DataType::Pointer, DataType::Pointer }, false, HookPhases::Both ) &&
+		!enemy.hooks[1].Attach( secondCode.data(), "setter", OnSetCollisionInteractsWith, DataType::Void,
+		{ DataType::Pointer, DataType::Int64 } ),
+		"could not attach paired enemy collision hooks" );
+	g_setCollisionInteractsWith = fakeTrampoline;
+	g_detour.rejectUnhook = true;
+	Require( !Shutdown() && !secondDetour.exists && g_setCollisionInteractsWith == nullptr,
+		"releasing hooks[1] must clear g_setCollisionInteractsWith even when hooks[0] fails to release" );
+	g_detour.rejectUnhook = false;
+	Require( Shutdown() && !g_detour.exists && !secondDetour.exists,
+		"final partial-release retry did not clean up hooks[0]" );
 }
 
 } // namespace

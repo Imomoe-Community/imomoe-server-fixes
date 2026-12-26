@@ -852,9 +852,11 @@ Status Update( Fix fix, bool enabled, bool mapReady ) noexcept {
 			ConfigureKeyValues( {} );
 		}
 		bool clean = module.Release();
-		if ( fix == Fix::EnemyCollisionFollowsTeammates && clean ) {
+		if ( fix == Fix::EnemyCollisionFollowsTeammates && ( clean || !module.hooks[1].owned ) ) {
 			g_setCollisionInteractsWith = nullptr;
-			g_ownedMovementBits.clear();
+			if ( clean ) {
+				g_ownedMovementBits.clear();
+			}
 		}
 		if ( usesCategorize ) {
 			clean = ReleaseCategorizeIfUnused() && clean;
@@ -949,19 +951,29 @@ bool Shutdown() noexcept {
 	bool clean = true;
 	for ( std::size_t i = 0; i < g_modules.size(); ++i ) {
 		auto& module = g_modules[i];
+		const bool isEnemyCollision = static_cast<Fix>( i ) == Fix::EnemyCollisionFollowsTeammates;
 		bool restored = true;
-		if ( static_cast<Fix>( i ) == Fix::EnemyCollisionFollowsTeammates ) {
+		if ( isEnemyCollision ) {
 			g_enemyCollisionEnabled = false;
 			restored = RestoreEnemyCollisionMasks();
 		}
-		const bool released = module.Release();
-		if ( static_cast<Fix>( i ) == Fix::EnemyCollisionFollowsTeammates && released && restored ) {
-			g_setCollisionInteractsWith = nullptr;
-			g_ownedMovementBits.clear();
+		const bool keepTrampolineForRetry = isEnemyCollision && !restored &&
+			g_setCollisionInteractsWith != nullptr && module.hooks[1].owned != nullptr;
+		bool released = false;
+		if ( keepTrampolineForRetry ) {
+			module.armed = false;
+		} else {
+			released = module.Release();
+			if ( isEnemyCollision && ( released || !module.hooks[1].owned ) ) {
+				g_setCollisionInteractsWith = nullptr;
+				if ( restored && released ) {
+					g_ownedMovementBits.clear();
+				}
+			}
 		}
 		module.attempted = !released || !restored;
-		module.error = !released ? "native fix cleanup pending"
-			: ( !restored ? "enemy collision mask restoration pending" : nullptr );
+		module.error = !restored ? "enemy collision mask restoration pending"
+			: ( !released ? "native fix cleanup pending" : nullptr );
 		clean = restored && released && clean;
 	}
 	clean = ReleaseCategorizeIfUnused() && clean;

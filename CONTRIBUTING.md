@@ -8,8 +8,8 @@ Thank you for contributing to **Imomoe Server Fixes**! Please review the guideli
 
 ## 1. 职责边界 / Scope & Ownership
 
-- **专注服务器底层修复 / Server-level fixes only**：本仓库仅负责服务器层面的底层修复与容量兼容（聊天准入 `chat_admission`、人质兼容 `hostage_compat`、出生点容量 `spawn_capacity`、观察者容量 `spectator_compat`）。娱乐回合玩法逻辑请提交至 `FunRounds` 仓库。
-  This repository owns server-level fixes and capacity compatibility (`chat_admission`, `hostage_compat`, `spawn_capacity`, `spectator_compat`). Keep gameplay features in `FunRounds`.
+- **专注服务器底层修复 / Server-level fixes only**：本仓库负责服务器层面的底层缺陷修复与容量兼容（`chat_admission`、`hostage_compat`、`spawn_capacity`、`spectator_compat`、`native_faults`、`compat_guards`、`map_maintenance`、`ramp_movement`、`game_ban_fix`）。玩法逻辑留在独立玩法插件仓库。
+  This repository owns server-level fixes and capacity compatibility (`chat_admission`, `hostage_compat`, `spawn_capacity`, `spectator_compat`, `native_faults`, `compat_guards`, `map_maintenance`, `ramp_movement`, `game_ban_fix`). Keep gameplay logic in separate gameplay plugins.
 - **安全与所有权原则 / Ownership & Safety**：
   - 涉及引擎实体、Schema 或内存补丁的操作必须在游戏主线程（Game Thread）执行。
     Engine entity, Schema, and memory patch operations must run on the game thread.
@@ -51,5 +51,5 @@ python -m unittest discover -s tools/tests -p "test_*.py"
 
 - **代码格式 / Formatting**：C++ 代码使用 Tab 缩进（宽度为 4），JSON / YAML 使用 2 空格缩进，统一使用 LF 换行符（详见 `.editorconfig` 与 `.clang-format`）。
   C++ files use tabs (width 4), JSON/YAML files use 2 spaces, and all files use LF line endings (see `.editorconfig` and `.clang-format`).
-- **文档语言 / Documentation**：项目文档请保持中英双语、结构清晰、面向真人读者编写，避免晦涩冗长的机器翻译腔。
-  Keep project documentation bilingual (Simplified Chinese & English), concise, and easy for humans to read.
+- **文档语言 / Documentation**：主 `README.md` 使用英文，中文文档放在 `README.zh-CN.md`，保持事实一致与表达直接。
+  Keep `README.md` in English and `README.zh-CN.md` in Simplified Chinese with matching facts and direct prose.

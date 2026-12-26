@@ -98,10 +98,8 @@
 - **修复方案**：
   - 空服地图默认运行 30 分钟且连续 5 分钟无真人后可刷新。有人时，引擎时钟达到 180 分钟后优先等下一场比赛；等待 120 分钟仍未开始新比赛时，提前 2 分钟通知并等回合边界，最多再等 10 分钟。原生换图优先；重载同一地图且时限基准未变时保留剩余时间。
 
-#### 13. 空闲客户端槽位修复 (`sf_free_client_fix`，默认 0)
-
-- **当前状态**：当前为不可用保留状态（默认值为 `0`）。
-- **设计考量**：在尚未完全确定错误拒绝对应的客户端槽位在引擎内部可以安全复用且不会造成状态残留或崩溃之前，本插件不盲目强行复用槽位，以防引发深层内存破坏。`sf_status` 会如实报告 `no verified reusable client at native rejection; no hook installed`。
+> [!NOTE]
+> `sf_free_client_fix` 当前为保留关闭状态（默认 `0`），在无法确认错误拒绝槽位可安全复用前不挂载 Hook，`sf_status` 会明确报告 `no verified reusable client at native rejection; no hook installed`。观察者残留活体修复由 `sf_player_ghost`（默认 `0`）控制。
 
 ---
 
@@ -211,10 +209,8 @@ Each module fails closed safely: if signatures do not match or the target instru
 - **Repair**:
   - By default, an empty map can refresh after 30 minutes on the map and five minutes without human players. With players present, the engine clock reaching 180 minutes starts a wait for the next match. After 120 minutes without a new match, the server warns players two minutes ahead and waits up to 10 more minutes for a round boundary. Native map changes take priority. Reloading the same map keeps its remaining time when the time-limit baseline is unchanged.
 
-#### 13. Free Client Slot Reuse (`sf_free_client_fix`, default 0)
-
-- **Status**: Reserved and disabled by default (`0`).
-- **Rationale**: Reusing client slots rejected by the engine risks corrupting connection state unless the slot is proven completely clean and recyclable. `sf_status` reports `no verified reusable client at native rejection; no hook installed`.
+> [!NOTE]
+> `sf_free_client_fix` is reserved and disabled (`0`) until rejected slot reuse is verified safe; `sf_status` reports `no verified reusable client at native rejection; no hook installed`. Stale spectator pawn reconciliation is controlled by `sf_player_ghost` (default `0`).
 
 ---
 
